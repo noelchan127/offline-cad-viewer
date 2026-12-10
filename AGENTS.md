@@ -39,10 +39,13 @@ Read this first, whichever AI tool you are (Claude, Codex, Gemini, etc.). `CLAUD
 - The workflow creates the tag and the release (HTML, Windows setup + portable, APK, AAB) and, when the repo is public, deploys the web version to GitHub Pages.
 - Agent sessions can't push tags or use the releases API; the workflow does both.
 - Check the run succeeded and the release has all editions, then tell the owner.
+- After a release, `.github/release-notes.md` keeps the general description and download table; add a short "Changes" list there for the next version.
 
 ## Gotchas
 - Use `gh api` (REST) rather than GraphQL `gh` commands, which may be blocked in agent sessions.
 - Android release signing uses repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; never print or commit them. Without them, test builds use a debug key and release runs fail on purpose.
+- The Android package name `io.github.noelchan127.offlinecadviewer` and the release key's certificate are registered for Android developer verification (Android Developer Console). Never change `applicationId` or the release signing key: installs and updates on certified devices depend on both.
+- `main` is protected by a ruleset (no force pushes, no deletion). Secret scanning with push protection is on, so commits containing credentials are rejected.
 - Offline: keep every asset inline; no CDNs, remote fonts or network requests. The CSPs in `build.mjs` and `desktop/tauri.conf.json` must stay network-free.
 - Picking uses three-mesh-bvh with `indirect: true` so triangle order (and the triangle → part map) is preserved. Don't remove it.
 - GitHub's CI machines have no GPU and are slow; timings from smoke tests are not representative.
