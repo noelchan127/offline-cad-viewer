@@ -1,0 +1,22 @@
+{
+  "name": "offline-cad-viewer",
+  "version": "1.0.0",
+  "description": "Offline viewer for 3D CAD files",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "Noel",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "occt-import-js": "^0.0.23",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1"
+  },
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/noelchan127/offline-cad-viewer"
+  }
+}
