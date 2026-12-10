@@ -170,16 +170,32 @@ jobs:
           $setup = Get-ChildItem win/*-windows-setup.exe | Select-Object -First 1
           Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
           Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter '*.exe' -Depth 1 | Select-Object FullName
-      - name: Test installed app with a STEP file
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: web
+      - name: Test installed app (file opened by double-click / command line)
         run: |
+          mkdir -p results
           EXE="$(cygpath -u "$LOCALAPPDATA")/Programs/Offline CAD Viewer/Offline CAD Viewer.exe"
-          ls -la "$EXE"
-          node tests/smoke/windows.mjs "$EXE" models/as1-oc-214.stp results installed-step
-      - name: Test portable app with an STL file
+          node tests/smoke/windows.mjs app "$EXE" models/as1-oc-214.stp results installed-step-arg
+      - name: Test installed app (file opened with the Open button)
         if: always()
         run: |
-          mkdir -p portable && unzip -q win/*-windows-portable.zip -d portable
-          node tests/smoke/windows.mjs "portable/Offline CAD Viewer.exe" models/cube.stl results portable-stl
+          EXE="$(cygpath -u "$LOCALAPPDATA")/Programs/Offline CAD Viewer/Offline CAD Viewer.exe"
+          node tests/smoke/windows.mjs app-picker "$EXE" models/as1-oc-214.stp results installed-step-picker
+      - name: Test portable app with an STL file
+        if: always()
+        shell: pwsh
+        run: |
+          Expand-Archive -Path (Get-ChildItem win/*-windows-portable.zip | Select-Object -First 1).FullName -DestinationPath portable
+          node tests/smoke/windows.mjs app "portable/Offline CAD Viewer.exe" models/cube.stl results portable-stl
+      - name: Test the HTML file in Chrome (for comparison)
+        if: always()
+        shell: pwsh
+        run: |
+          $html = (Get-ChildItem web/*.html | Select-Object -First 1).FullName
+          node tests/smoke/windows.mjs chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" $html models/as1-oc-214.stp results chrome-html
       - name: Publish results
         if: always()
         env:
