@@ -57,6 +57,14 @@ try {
   if (mode === 'tauri' || mode === 'tauri-picker') {
     const [, exe, model] = pos; [out, label] = pos.slice(3);
     fs.mkdirSync(out, { recursive: true });
+    // Wait until any app left over from a previous test has fully exited (the app allows only one window).
+    for (let i = 0; i < 40; i++) {
+      let list = '';
+      try { list = execSync(`tasklist /FI "IMAGENAME eq ${path.basename(exe)}" /FO CSV /NH`).toString(); } catch { /* ignore */ }
+      if (!list.includes(path.basename(exe))) break;
+      try { execSync(`taskkill /F /T /IM "${path.basename(exe)}"`, { stdio: 'ignore' }); } catch { /* ignore */ }
+      await new Promise((r) => setTimeout(r, 500));
+    }
     const env = { ...process.env, OCV_TEST_DEVTOOLS_PORT: String(PORT) };
     spawn(exe, mode === 'tauri' ? [path.resolve(model)] : [], { env, detached: true, stdio: 'ignore' }).unref();
     const { browser, page } = await connect();
