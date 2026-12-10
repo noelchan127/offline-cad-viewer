@@ -16,6 +16,10 @@ on:
         description: Version to release (must match package.json), e.g. 1.0.0
         type: string
         required: false
+      smoke_test:
+        description: Also run the app smoke tests (Windows + Android emulator)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -131,6 +135,100 @@ jobs:
           name: android
           path: out/*.apk
           if-no-files-found: error
+
+  # Smoke tests: run on request (manual run with smoke_test, or a commit message containing [smoke-test]).
+  # Results (screenshots + report) are pushed to the ci-results-* branches.
+  test-windows:
+    name: Smoke test (Windows)
+    if: inputs.smoke_test || contains(github.event.head_commit.message, '[smoke-test]')
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: win
+      - name: Get test models
+        run: |
+          mkdir -p models
+          curl -sSfL -o models/as1-oc-214.stp https://raw.githubusercontent.com/kovacsv/occt-import-js/main/test/testfiles/cax-if/as1-oc-214/as1-oc-214.stp
+          curl -sSfL -o "models/cube.stl" "https://raw.githubusercontent.com/kovacsv/occt-import-js/main/test/testfiles/cube-10x10mm/Cube%2010x10.stl"
+      - run: npm install --no-save playwright-core@1
+        working-directory: tests/smoke
+      - name: Install silently with the setup exe
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem win/*-windows-setup.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter '*.exe' -Depth 1 | Select-Object FullName
+      - name: Test installed app with a STEP file
+        run: |
+          EXE="$(cygpath -u "$LOCALAPPDATA")/Programs/Offline CAD Viewer/Offline CAD Viewer.exe"
+          ls -la "$EXE"
+          node tests/smoke/windows.mjs "$EXE" models/as1-oc-214.stp results installed-step
+      - name: Test portable app with an STL file
+        if: always()
+        run: |
+          mkdir -p portable && unzip -q win/*-windows-portable.zip -d portable
+          node tests/smoke/windows.mjs "portable/Offline CAD Viewer.exe" models/cube.stl results portable-stl
+      - name: Publish results
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd results
+          git init -q && git checkout -q -b ci-results-windows
+          git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Windows smoke test for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" ci-results-windows
+
+  test-android:
+    name: Smoke test (Android emulator)
+    if: inputs.smoke_test || contains(github.event.head_commit.message, '[smoke-test]')
+    needs: android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: android
+          path: apk
+      - name: Get test model
+        run: |
+          mkdir -p models
+          curl -sSfL -o models/as1-oc-214.stp https://raw.githubusercontent.com/kovacsv/occt-import-js/main/test/testfiles/cax-if/as1-oc-214/as1-oc-214.stp
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash tests/smoke/android.sh "$(ls apk/*.apk | head -1)" models/as1-oc-214.stp results
+      - name: Publish results
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd results
+          git init -q && git checkout -q -b ci-results-android
+          git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Android smoke test for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" ci-results-android
 
   release:
     name: Publish release

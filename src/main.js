@@ -67,7 +67,14 @@ applyTheme();
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 const viewport = $('#viewport');
 const canvas = $('#c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+} catch (e) {
+  const card = document.querySelector('#empty .card');
+  if (card) card.innerHTML = '<h2>3D graphics are not available</h2><p>This device or browser has WebGL turned off or unsupported, so models cannot be shown. Try updating the graphics driver or browser, or turning on hardware acceleration in the browser settings.</p>';
+  throw e;
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.localClippingEnabled = true;
 renderer.setClearColor(0x000000, 0);
