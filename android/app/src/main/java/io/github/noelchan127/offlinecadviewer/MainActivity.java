@@ -18,6 +18,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.view.HapticFeedbackConstants;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
@@ -321,6 +322,12 @@ public class MainActivity extends ComponentActivity {
             } catch (Exception e) {
                 toast("Could not share: " + e.getMessage());
             }
+        }
+
+        /** Short tap feedback for button presses; respects the phone's touch-feedback setting. */
+        @JavascriptInterface
+        public void haptic() {
+            runOnUiThread(() -> { if (web != null) web.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); });
         }
 
         @JavascriptInterface

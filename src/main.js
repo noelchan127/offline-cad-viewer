@@ -24,7 +24,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = { theme: 'system', up: 'z', quality: 'normal', fileColors: true, display: 'shaded-edges', projection: 'persp', sidebar: true, modelColor: '#b4bac2',
+const DEFAULTS = { haptics: true, theme: 'system', up: 'z', quality: 'normal', fileColors: true, display: 'shaded-edges', projection: 'persp', sidebar: true, modelColor: '#b4bac2',
   shot: { scale: 2, format: 'png', quality: 0.92, bg: 'theme', measures: true } };
 const settings = Object.assign({}, DEFAULTS);
 try { Object.assign(settings, JSON.parse(localStorage.getItem('ocv-settings') || '{}')); } catch (e) { /* storage unavailable */ }
@@ -443,6 +443,7 @@ function setProjection(p) {
   controls.target.copy(target); controls.update();
   $('#btn-proj').setAttribute('aria-pressed', String(p === 'ortho'));
   $('#btn-proj .lbl').textContent = p === 'ortho' ? 'Ortho' : 'Persp';
+  fitToolbar();
   requestRender();
 }
 
@@ -1313,6 +1314,7 @@ const onFs = (forced) => {
   fsBtn.querySelector('use').setAttribute('href', on ? '#i-fs-exit' : '#i-fs');
   fsBtn.querySelector('.lbl').textContent = on ? 'Exit full' : 'Full screen';
   fsBtn.title = on ? 'Exit full screen (Shift+F)' : 'Full screen (Shift+F)';
+  fitToolbar();
 };
 document.addEventListener('fullscreenchange', () => onFs());
 document.addEventListener('webkitfullscreenchange', () => onFs());
@@ -1368,6 +1370,20 @@ window.__ocvBack = () => {
   if (ANDROID_HOST && ANDROID_HOST.isFullscreen()) { ANDROID_HOST.setFullscreen(false); return '1'; }
   return '';
 };
+// Android: a short vibration on button presses (also follows the phone's own touch-feedback setting).
+if (ANDROID_HOST && ANDROID_HOST.haptic) {
+  $('#haptics-row').hidden = false;
+  const hs = $('#set-haptics');
+  hs.checked = settings.haptics;
+  hs.addEventListener('change', () => { settings.haptics = hs.checked; saveSettings(); });
+  const TAPPABLE = 'button, summary, select, input[type=checkbox], input[type=color], .tr, .gz-dot';
+  document.addEventListener('pointerdown', (e) => {
+    if (!settings.haptics || e.pointerType === 'mouse') return;
+    const t = e.target.closest(TAPPABLE);
+    if (t && !t.disabled) { try { ANDROID_HOST.haptic(); } catch (err) { /* older app */ } }
+  }, { passive: true, capture: true });
+}
+
 // Links to the project pages open in the normal browser from the apps.
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href^="https://"]');
@@ -1464,6 +1480,19 @@ function applySidebar() {
 }
 mqMobile.addEventListener('change', () => { document.body.classList.remove('drawer-open'); applySidebar(); });
 applySidebar();
+
+// Toolbar: always fits. Labels go first, then the app name, measured against the real width
+// (label lengths change with fonts and display scaling, so fixed breakpoints are not enough).
+function fitToolbar() {
+  const topBar = document.getElementById('top');
+  topBar.classList.remove('compact', 'tight');
+  if (mqMobile.matches) return; // phones use the bottom toolbar
+  const over = () => topBar.scrollWidth > topBar.clientWidth + 1;
+  if (over()) topBar.classList.add('compact');
+  if (over()) topBar.classList.add('tight');
+}
+new ResizeObserver(() => fitToolbar()).observe(document.getElementById('top'));
+mqMobile.addEventListener('change', fitToolbar);
 
 // About dialog
 const about = $('#about');

@@ -25,7 +25,7 @@ button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
 .muted{color:var(--muted)}
 /* top bar */
-#top{grid-area:top;display:flex;align-items:center;gap:4px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--border);min-width:0}
+#top{grid-area:top;display:flex;align-items:center;gap:4px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--border);min-width:0;overflow:hidden}
 .brand{display:flex;align-items:center;gap:8px;margin-right:10px;white-space:nowrap}
 .brand b{font-size:14px;font-weight:650;letter-spacing:.1px}
 .brand .ver{font:11px var(--mono);color:var(--muted);background:var(--panel2);border:1px solid var(--border);border-radius:5px;padding:1px 5px}
@@ -148,8 +148,11 @@ details.lic summary{padding:8px 12px;cursor:pointer;font-weight:550}
 details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:11px/1.5 var(--mono);white-space:pre-wrap;border-top:1px solid var(--border)}
 .keys{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:5px 10px;align-items:center}
 .keys kbd{justify-self:start}
-@media (max-width:1180px){.tb .lbl{display:none}}
-@media (max-width:900px){.brand b{display:none}}
+/* The toolbar sheds labels, then the app name, when the window is too narrow (decided by measuring, in main.js). */
+#top.compact .tb .lbl{display:none}
+#top.tight .brand b,#top.tight .sep{display:none}
+#top.tight{gap:2px;padding:0 6px}
+#top.tight .tb:not(select){padding:0 7px}
 #drawer-bd{display:none}
 /* colour menu */
 .colpop{min-width:230px}
@@ -293,6 +296,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
       <label class="field">Up axis <select id="set-up"><option value="z">Z up (CAD)</option><option value="y">Y up</option></select></label>
       <label class="field" title="Mesh detail for STEP, IGES and BREP files. Finer is smoother but slower.">STEP detail <select id="set-quality"><option value="coarse">Coarse (fast)</option><option value="normal">Normal</option><option value="fine">Fine</option></select></label>
       <label class="field">Use colours from file <input type="checkbox" id="set-colors"></label>
+      <label class="field" id="haptics-row" hidden>Vibrate on button press <input type="checkbox" id="set-haptics"></label>
     </div>
   </details>
   <button class="tb" id="btn-about" title="About"><svg><use href="#i-info"/></svg><span class="lbl hide-m">About</span></button>
