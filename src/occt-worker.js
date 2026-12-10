@@ -48,7 +48,7 @@ self.onmessage = async (ev) => {
         const nrm = m.attributes.normal ? new Float32Array(m.attributes.normal.array) : null;
         const idx = new Uint32Array(m.index.array);
         const ntri = idx.length / 3;
-        const triFace = new Int32Array(ntri);
+        const triFace = new Int32Array(ntri).fill(-1); // -1: triangle not covered by any face record
         let faceColor = null;
         if (m.brep_faces) {
           m.brep_faces.forEach((f, i) => {

@@ -265,6 +265,8 @@ function rebuildBatches() {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(p);
   }
+  // Drop materials no part uses any more (e.g. colours tried while choosing one).
+  for (const [k, m] of matCache) if (k !== 'default' && !groups.has(k)) { m.dispose(); matCache.delete(k); }
   for (const [k, list] of groups) {
     const { geometry, triPart } = concatParts(list);
     const mesh = new THREE.Mesh(geometry, shadedMaterial(k));
@@ -374,32 +376,35 @@ function fitTo(box, dir, animate = true) {
   const R = Math.max(sphere.radius, 1e-3);
   dir = (dir || camera.position.clone().sub(controls.target)).normalize();
   if (!isFinite(dir.x) || dir.lengthSq() === 0) dir = viewDir('iso');
-  let dist, zoom = 1;
+  let dist, zoom = 1, toHalfH = null;
   if (camera === persp) {
     const vfov = THREE.MathUtils.degToRad(persp.fov) / 2;
     const hfov = Math.atan(Math.tan(vfov) * persp.aspect);
     dist = (R / Math.sin(Math.min(vfov, hfov))) * 1.05;
   } else {
     const a = (viewport.clientWidth || 1) / (viewport.clientHeight || 1);
-    orthoHalfH = R * 1.08 / Math.min(1, a);
-    setOrthoFrustum();
+    toHalfH = R * 1.08 / Math.min(1, a);
     dist = R * 4;
     zoom = 1;
   }
   const toPos = sphere.center.clone().addScaledVector(dir, dist);
-  startAnim(toPos, sphere.center.clone(), zoom, animate);
+  startAnim(toPos, sphere.center.clone(), zoom, animate, toHalfH);
 }
-function startAnim(toPos, toTarget, toZoom, animate) {
+function startAnim(toPos, toTarget, toZoom, animate, toHalfH = null) {
+  // Orthographic: animate the visible height in step with the camera instead of jumping to it.
+  const fromHalfH = orthoHalfH / (camera === ortho ? camera.zoom : 1);
   const fromTarget = controls.target.clone();
   const fromDir = camera.position.clone().sub(fromTarget);
   const fromDist = fromDir.length(); fromDir.normalize();
   const toDir = toPos.clone().sub(toTarget);
   const toDist = toDir.length(); toDir.normalize();
   if (!animate || !isFinite(fromDist) || fromDist === 0) {
+    if (toHalfH !== null) { orthoHalfH = toHalfH; setOrthoFrustum(); }
     camera.position.copy(toPos); controls.target.copy(toTarget); camera.zoom = toZoom; camera.updateProjectionMatrix();
     controls.update(); requestRender(); return;
   }
-  anim = { t0: performance.now(), dur: 320, fromTarget, toTarget, fromDir, toDir, fromDist, toDist, fromZoom: camera.zoom, toZoom };
+  if (toHalfH !== null) { orthoHalfH = fromHalfH; camera.zoom = 1; setOrthoFrustum(); toZoom = 1; }
+  anim = { t0: performance.now(), dur: 320, fromTarget, toTarget, fromDir, toDir, fromDist, toDist, fromZoom: camera.zoom, toZoom, fromHalfH, toHalfH };
   requestRender();
 }
 const _q = new THREE.Quaternion();
@@ -415,6 +420,7 @@ function stepAnim(now) {
   controls.target.lerpVectors(a.fromTarget, a.toTarget, e);
   camera.position.copy(controls.target).addScaledVector(dir, a.fromDist + (a.toDist - a.fromDist) * e);
   camera.zoom = a.fromZoom + (a.toZoom - a.fromZoom) * e;
+  if (a.toHalfH !== null && camera === ortho) { orthoHalfH = a.fromHalfH + (a.toHalfH - a.fromHalfH) * e; setOrthoFrustum(); }
   camera.updateProjectionMatrix();
   controls.update();
   if (t >= 1) anim = null; else requestRender();
@@ -641,8 +647,11 @@ function loadSTL(src, newParts, pendingEdges, label) {
         if (part) { part.edges = d.edges; if (parts.includes(part)) queueEdgeRebuild(); }
       } else if (d.type === 'error') { w.removeEventListener('message', onMsg); reject(new Error(d.error)); }
     };
+    // If the worker dies (e.g. out of memory on a huge file), fail instead of waiting forever.
+    const onErr = () => { w.removeEventListener('message', onMsg); w.terminate(); geoWorker = null; reject(new Error('The file is too large to open on this device, or it is damaged.')); };
     w.addEventListener('message', onMsg);
-    cancelHook = () => { w.removeEventListener('message', onMsg); w.terminate(); geoWorker = null; reject(new Error('cancelled')); };
+    w.addEventListener('error', onErr, { once: true });
+    cancelHook = () => { w.removeEventListener('message', onMsg); w.removeEventListener('error', onErr); w.terminate(); geoWorker = null; reject(new Error('cancelled')); };
     showLoading(label, 'Reading triangles…');
     w.postMessage({ type: 'stl', id, buffer: src.buffer }, [src.buffer]);
   });
@@ -676,7 +685,8 @@ function loadWithThree(kind, src, newParts, pendingEdges) {
       if (na && na.count === posAttr.count) { nrm = new Float32Array(na.count * 3); for (let i = 0; i < na.count; i++) { nrm[3 * i] = na.getX(i); nrm[3 * i + 1] = na.getY(i); nrm[3 * i + 2] = na.getZ(i); } }
       const mat = Array.isArray(o.material) ? o.material[0] : o.material;
       let color = null;
-      if (mat && mat.color && kind !== 'ply') { const c = mat.color.clone().convertLinearToSRGB(); color = [c.r, c.g, c.b]; }
+      // Only 3MF materials are real file colours; OBJ (no .mtl support) and PLY get the loaders' default white.
+      if (mat && mat.color && kind === '3mf') { const c = mat.color.clone().convertLinearToSRGB(); color = [c.r, c.g, c.b]; }
       const p = makePart(o.name || (mat && mat.name) || 'Mesh', pos, nrm, idx, null, color, newParts);
       p.node = here; here.parts.push(p);
       pendingEdges.push(() => requestEdges(p));
@@ -895,7 +905,7 @@ function pick(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const targets = batches.filter((b) => b.visible);
+  const targets = batches; // only visible parts are batched; meshes may be hidden in Edges-only mode but are still pickable
   if (!targets.length) return null;
   for (const b of targets) ensureBVH(b);
   raycaster.firstHitOnly = !sectionOn;
@@ -1012,7 +1022,7 @@ function measureClick(e) {
     measurements.push({ a, b, d, grp, label });
     measureStart = null;
     showMeasureResult(measurements[measurements.length - 1]);
-    $('#measure-hint').textContent = 'Click two points to measure. Points snap to nearby vertices (green).';
+    $('#measure-hint').textContent = MEASURE_HINT;
   }
   requestRender();
 }
@@ -1031,10 +1041,17 @@ function updateMeasureLabels() {
     m.label.style.transform = `translate(${((_lv.x + 1) / 2 * w).toFixed(1)}px, ${((1 - _lv.y) / 2 * h).toFixed(1)}px) translate(-50%, -130%)`;
   }
 }
+const MEASURE_HINT = 'Click two points to measure. Points snap to nearby vertices (green).';
+function cancelMeasureStart() {
+  if (!measureStart) return;
+  overlayRoot.remove(measureStart.obj); measureStart.obj.geometry.dispose(); measureStart = null;
+  $('#measure-hint').textContent = MEASURE_HINT;
+  requestRender();
+}
 function clearMeasurements() {
   for (const m of measurements) { overlayRoot.remove(m.grp); m.grp.children.forEach((c) => c.geometry.dispose()); m.label.remove(); }
   measurements.length = 0;
-  if (measureStart) { overlayRoot.remove(measureStart.obj); measureStart = null; }
+  cancelMeasureStart();
   showMeasureResult(null);
   requestRender();
 }
@@ -1043,7 +1060,7 @@ function setMeasuring(on) {
   $('#btn-measure').setAttribute('aria-pressed', String(measuring));
   $('#measure-panel').hidden = !measuring;
   canvas.classList.toggle('crosshair', measuring);
-  if (!measuring) { hoverPt.visible = false; if (measureStart) { overlayRoot.remove(measureStart.obj); measureStart = null; } }
+  if (!measuring) { hoverPt.visible = false; cancelMeasureStart(); }
   requestRender();
 }
 $('#btn-measure').addEventListener('click', () => setMeasuring(!measuring));
@@ -1231,7 +1248,9 @@ async function captureImage(o) {
   }
   let fatMeasure = null;
   const measureObjs = [];
-  if (measurements.length && k > 1.01) {
+  const prevOverlay = overlayRoot.visible;
+  if (!o.measures || !measurements.length) overlayRoot.visible = false; // leave out measurement lines and points
+  else if (k > 1.01) {
     const arr = [];
     for (const m of measurements) { arr.push(m.a.x, m.a.y, m.a.z, m.b.x, m.b.y, m.b.z); const ln = m.grp.children[0]; measureObjs.push(ln); ln.visible = false; }
     const mm = new LineMaterial({ color: 0xff3b6b, linewidth: k * 1.2, depthTest: false, transparent: true });
@@ -1278,6 +1297,7 @@ async function captureImage(o) {
     if (fat) { modelRoot.remove(fat); fat.geometry.dispose(); fat.material.dispose(); }
     if (fatMeasure) { overlayRoot.remove(fatMeasure); fatMeasure.geometry.dispose(); fatMeasure.material.dispose(); }
     measureObjs.forEach((o) => { o.visible = true; });
+    overlayRoot.visible = prevOverlay;
     if (edgeLines) edgeLines.visible = prev.edgesVis;
     scene.background = prev.bg;
     edgeMat.color.copy(prev.edge); hiddenLineMat.color.copy(prev.hidden);
@@ -1333,7 +1353,9 @@ async function pullAndroidFiles() {
   try {
     const sources = [];
     for (const f of list) {
-      const buf = await (await fetch(f.url)).arrayBuffer();
+      const res = await fetch(f.url);
+      if (!res.ok) throw new Error(`${f.name} could not be read`);
+      const buf = await res.arrayBuffer();
       sources.push({ name: f.name, size: buf.byteLength, buffer: buf });
     }
     hideLoading();
@@ -1361,6 +1383,7 @@ window.__ocvHostEvent = (type, arg) => {
 };
 // Android back button: close whatever is open first; return '1' if handled.
 window.__ocvBack = () => {
+  if (!$('#loading').hidden && cancelHook) { cancelHook(); return '1'; }
   const dlg = $$('dialog[open]')[0];
   if (dlg) { dlg.close(); return '1'; }
   if ($$('.menu[open]').length) { closeMenus(); return '1'; }
@@ -1413,7 +1436,7 @@ function applyColor(hex) {
     queueColorRebuild();
   } else {
     settings.modelColor = hex;
-    const hadOverrides = parts.some((p) => p.userColor) || settings.fileColors;
+    const hadOverrides = parts.some((p) => p.userColor) || (settings.fileColors && parts.some((p) => p.color));
     for (const p of parts) p.userColor = null;
     if (settings.fileColors && parts.some((p) => p.color)) { settings.fileColors = false; $('#set-colors').checked = false; }
     saveSettings();
@@ -1429,7 +1452,14 @@ function queueColorRebuild() {
   colorQueued = requestAnimationFrame(() => { colorQueued = null; rebuildBatches(); });
 }
 $('#swatches').addEventListener('click', (e) => { const b = e.target.closest('[data-color]'); if (b) applyColor(b.dataset.color); });
-$('#color-custom').addEventListener('input', (e) => applyColor(e.target.value));
+// Dragging the custom colour: whole-model colour updates live (cheap); part colours update at most ~6 times a second.
+let colorDragTimer = 0;
+$('#color-custom').addEventListener('input', (e) => {
+  if (!selection.size) { applyColor(e.target.value); return; }
+  clearTimeout(colorDragTimer);
+  colorDragTimer = setTimeout(() => applyColor(e.target.value), 160);
+});
+$('#color-custom').addEventListener('change', (e) => { clearTimeout(colorDragTimer); applyColor(e.target.value); });
 $('#set-colors2').addEventListener('change', (e) => { settings.fileColors = e.target.checked; $('#set-colors').checked = e.target.checked; saveSettings(); rebuildBatches(); refreshColorPop(); });
 $('#color-reset').addEventListener('click', () => {
   for (const p of parts) p.userColor = null;
@@ -1485,11 +1515,12 @@ applySidebar();
 // (label lengths change with fonts and display scaling, so fixed breakpoints are not enough).
 function fitToolbar() {
   const topBar = document.getElementById('top');
-  topBar.classList.remove('compact', 'tight');
-  if (mqMobile.matches) return; // phones use the bottom toolbar
-  const over = () => topBar.scrollWidth > topBar.clientWidth + 1;
-  if (over()) topBar.classList.add('compact');
-  if (over()) topBar.classList.add('tight');
+  const tiers = ['t1', 't2', 't3', 't4'];
+  topBar.classList.remove(...tiers);
+  for (const t of tiers) {
+    if (topBar.scrollWidth <= topBar.clientWidth + 1) break;
+    topBar.classList.add(t);
+  }
 }
 new ResizeObserver(() => fitToolbar()).observe(document.getElementById('top'));
 mqMobile.addEventListener('change', fitToolbar);
@@ -1515,7 +1546,7 @@ window.addEventListener('keydown', (e) => {
     e: () => { const order = ['shaded-edges', 'shaded', 'hidden', 'xray', 'wire']; displaySel.value = order[(order.indexOf(settings.display) + 1) % order.length]; displaySel.dispatchEvent(new Event('change')); },
     h: () => { const l = parts.filter((p) => selection.has(p.id)); if (l.length) setVisible(l, false); },
     H: () => setVisible(parts, true), i: isolate, t: () => $('#btn-theme').click(),
-    Escape: () => { if (TAURI && hostFullscreen) setHostFullscreen(false); else if (measuring && measureStart) { overlayRoot.remove(measureStart.obj); measureStart = null; requestRender(); } else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
+    Escape: () => { if (TAURI && hostFullscreen) setHostFullscreen(false); else if (measuring && measureStart) cancelMeasureStart(); else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
   };
   const fn = k === 'H' ? map.H : k === 'F' ? toggleFullscreen : (map[k] || map[k.toLowerCase()]);
   if (fn) { fn(); e.preventDefault(); }

@@ -25,7 +25,7 @@ button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
 .muted{color:var(--muted)}
 /* top bar */
-#top{grid-area:top;display:flex;align-items:center;gap:4px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--border);min-width:0;overflow:hidden}
+#top{grid-area:top;display:flex;align-items:center;gap:4px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--border);min-width:0;overflow-x:clip}
 .brand{display:flex;align-items:center;gap:8px;margin-right:10px;white-space:nowrap}
 .brand b{font-size:14px;font-weight:650;letter-spacing:.1px}
 .brand .ver{font:11px var(--mono);color:var(--muted);background:var(--panel2);border:1px solid var(--border);border-radius:5px;padding:1px 5px}
@@ -148,11 +148,15 @@ details.lic summary{padding:8px 12px;cursor:pointer;font-weight:550}
 details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:11px/1.5 var(--mono);white-space:pre-wrap;border-top:1px solid var(--border)}
 .keys{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:5px 10px;align-items:center}
 .keys kbd{justify-self:start}
-/* The toolbar sheds labels, then the app name, when the window is too narrow (decided by measuring, in main.js). */
-#top.compact .tb .lbl{display:none}
-#top.tight .brand b,#top.tight .sep{display:none}
-#top.tight{gap:2px;padding:0 6px}
-#top.tight .tb:not(select){padding:0 7px}
+/* When the window is too narrow the toolbar steps down (decided by measuring, in main.js):
+   t1 tighter spacing, t2 less important labels hidden, t3 app name hidden, t4 all labels hidden. */
+#top.t1{gap:2px;padding:0 6px}
+#top.t1 .tb:not(select){padding:0 7px}
+#top.t1 .sep{margin:0 3px}
+#top.t2 .tb .lbl.lo{display:none}
+#top.t3 .brand b,#top.t3 .sep{display:none}
+#top.t3 .brand{margin-right:2px}
+#top.t4 .tb .lbl{display:none}
 #drawer-bd{display:none}
 /* colour menu */
 .colpop{min-width:230px}
@@ -189,11 +193,11 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
   #status{display:none}
   #tools{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:35;gap:2px;overflow-x:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--border);scrollbar-width:none;-webkit-overflow-scrolling:touch}
   #tools::-webkit-scrollbar{display:none}
-  #tools .tb{flex-direction:column;height:auto;min-width:62px;padding:5px 6px;gap:3px;font-size:11px;justify-content:center}
-  #tools .tb .lbl{display:block}
+  #top #tools .tb{flex-direction:column;height:auto;min-width:62px;padding:5px 6px;gap:3px;font-size:11px;justify-content:center}
+  #top #tools .tb .lbl{display:block} /* bottom toolbar keeps its labels whatever the header does */
   #tools .tb svg{width:20px;height:20px}
   #tools .tb svg.dd{display:none}
-  #tools select.tb{min-width:118px;font-size:12px;align-self:center;height:40px}
+  #top #tools select.tb{min-width:138px;padding:0 26px 0 10px;font-size:12px;align-self:center;height:40px}
   #tools .sep{display:none}
   #tools .menu>summary{height:100%}
   .pop{position:fixed;left:8px;right:8px;top:auto;bottom:calc(72px + env(safe-area-inset-bottom));max-height:62vh;overflow:auto}
@@ -260,7 +264,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
       <button class="mi" data-view="bottom">Bottom <kbd>6</kbd></button>
     </div>
   </details>
-  <button class="tb" id="btn-proj" title="Perspective / orthographic (P)" aria-pressed="false"><svg><use href="#i-proj"/></svg><span class="lbl">Persp</span></button>
+  <button class="tb" id="btn-proj" title="Perspective / orthographic (P)" aria-pressed="false"><svg><use href="#i-proj"/></svg><span class="lbl lo">Persp</span></button>
   <select class="tb" id="display" title="Display style (E)">
     <option value="shaded-edges">Shaded + edges</option>
     <option value="shaded">Shaded</option>
@@ -269,7 +273,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
     <option value="wire">Edges only</option>
   </select>
   <details class="menu" id="color-menu">
-    <summary class="tb" title="Model colour"><svg><use href="#i-palette"/></svg><span class="lbl">Colour</span></summary>
+    <summary class="tb" title="Model colour"><svg><use href="#i-palette"/></svg><span class="lbl lo">Colour</span></summary>
     <div class="pop colpop">
       <h4 id="color-target">Whole model</h4>
       <div id="swatches"></div>
@@ -283,7 +287,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
   <button class="tb needs-model" id="btn-section" title="Section view (S)" aria-pressed="false"><svg><use href="#i-section"/></svg><span class="lbl">Section</span></button>
   <button class="tb needs-model" id="btn-measure" title="Measure distance (M)" aria-pressed="false"><svg><use href="#i-ruler"/></svg><span class="lbl">Measure</span></button>
   <button class="tb needs-model" id="btn-shot" title="Save screenshot"><svg><use href="#i-camera"/></svg><span class="lbl">Screenshot</span></button>
-  <button class="tb" id="btn-fs" title="Full screen (Shift+F)" aria-pressed="false"><svg><use href="#i-fs"/></svg><span class="lbl">Full screen</span></button>
+  <button class="tb" id="btn-fs" title="Full screen (Shift+F)" aria-pressed="false"><svg><use href="#i-fs"/></svg><span class="lbl lo">Full screen</span></button>
   </div>
   <span class="spacer"></span>
   <button class="tb" id="btn-theme" title="Switch light / dark (T)"><svg class="when-light"><use href="#i-moon"/></svg></button>
@@ -299,7 +303,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
       <label class="field" id="haptics-row" hidden>Vibrate on button press <input type="checkbox" id="set-haptics"></label>
     </div>
   </details>
-  <button class="tb" id="btn-about" title="About"><svg><use href="#i-info"/></svg><span class="lbl hide-m">About</span></button>
+  <button class="tb" id="btn-about" title="About"><svg><use href="#i-info"/></svg><span class="lbl lo hide-m">About</span></button>
 </header>
 
 <div id="drawer-bd"></div>

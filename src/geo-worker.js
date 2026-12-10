@@ -25,7 +25,7 @@ function parseSTL(buf) {
     }
   } else {
     const text = new TextDecoder().decode(new Uint8Array(buf));
-    const re = /vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/g;
+    const re = /vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/gi;
     let out = new Float32Array(Math.max(9, Math.floor(text.length / 25))); // grows if needed
     let n = 0, m;
     while ((m = re.exec(text))) {

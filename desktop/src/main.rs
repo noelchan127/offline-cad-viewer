@@ -46,7 +46,6 @@ fn is_supported(path: &Path) -> bool {
 fn files_from_args(args: &[String], cwd: Option<&Path>) -> Vec<PathBuf> {
     args.iter()
         .skip(1)
-        .filter(|a| !a.starts_with('-'))
         .map(|a| {
             let p = PathBuf::from(a);
             match cwd {
@@ -54,7 +53,7 @@ fn files_from_args(args: &[String], cwd: Option<&Path>) -> Vec<PathBuf> {
                 _ => p,
             }
         })
-        .filter(|p| is_supported(p))
+        .filter(|p| is_supported(p)) // only existing CAD files, so switches (e.g. "--flag") are skipped naturally
         .collect()
 }
 
@@ -117,12 +116,18 @@ async fn save_file(app: AppHandle, request: Request<'_>) -> Result<Option<String
         "webp" => "WebP image",
         _ => "PNG image",
     };
-    let Some(target) = app.dialog().file().set_file_name(&name).add_filter(label, &[ext.as_str()]).blocking_save_file() else {
-        return Ok(None);
-    };
-    let path = target.into_path().map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+    let bytes = bytes.clone();
+    // The Save dialog blocks until closed, so run it (and the write) on a blocking thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(target) = app.dialog().file().set_file_name(&name).add_filter(label, &[ext.as_str()]).blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = target.into_path().map_err(|e| e.to_string())?;
+        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

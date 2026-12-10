@@ -64,7 +64,7 @@ public class MainActivity extends ComponentActivity {
     private FrameLayout root;
     private WebViewAssetLoader loader;
     private ValueCallback<Uri[]> fileCallback;
-    private byte[] pendingSave;
+    private volatile byte[] pendingSave;
     private volatile boolean fullscreen = false;
     private int openSeq = 0;
     private final Map<String, Uri> openedFiles = new ConcurrentHashMap<>();
@@ -204,6 +204,7 @@ public class MainActivity extends ComponentActivity {
         if (u == null) return null;
         try {
             InputStream in = getContentResolver().openInputStream(u);
+            if (in == null) throw new java.io.FileNotFoundException();
             return new WebResourceResponse("application/octet-stream", null, in);
         } catch (Exception e) {
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, new ByteArrayInputStream(new byte[0]));
@@ -288,7 +289,12 @@ public class MainActivity extends ComponentActivity {
 
         @JavascriptInterface
         public void saveFile(String base64, String name, String mime) {
-            pendingSave = Base64.decode(base64, Base64.DEFAULT);
+            try {
+                pendingSave = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                toast("Could not save: the image data was invalid");
+                return;
+            }
             runOnUiThread(() -> {
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -346,7 +352,7 @@ public class MainActivity extends ComponentActivity {
                 } else {
                     c.show(WindowInsetsCompat.Type.systemBars());
                 }
-                web.evaluateJavascript("window.__ocvHostEvent && window.__ocvHostEvent('fullscreen', " + on + ")", null);
+                if (web != null) web.evaluateJavascript("window.__ocvHostEvent && window.__ocvHostEvent('fullscreen', " + on + ")", null);
             });
         }
 

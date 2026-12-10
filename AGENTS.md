@@ -21,13 +21,14 @@ Read this first, whichever AI tool you are (Claude, Codex, Gemini, etc.). `CLAUD
 | `web/` | Service worker, web manifest, icons and the Apache-2.0 text used by the build. |
 | `desktop/` | Windows app (Tauri v2, Edge WebView2). `src/main.rs` commands used by the page: `take_opened_files`, `read_opened_file`, `save_file` (raw body + `x-file-name` header), `set_fullscreen`, `set_theme`, `open_url`. CSP lives in `tauri.conf.json`. `THIRD_PARTY_LICENSES.md` is generated with `cargo about generate about.hbs -o THIRD_PARTY_LICENSES.md`; regenerate it when Rust dependencies change. |
 | `android/` | Android WebView app. Page served by `WebViewAssetLoader` at `https://appassets.androidplatform.net/assets/index.html`; bridge object `window.OcvAndroid`; files from other apps served under `/opened/<id>`. No INTERNET permission. targetSdk must meet Google Play's current requirement. |
+| `tests/ui/check.mjs` | Interface regression check run on every build (toolbar fits at desktop/phone widths, menus clickable, picking incl. Edges-only mode, measuring, screenshots, no page errors, no network). Add a check here when fixing a UI bug. |
 | `tests/smoke/` | App smoke tests (Windows app via WebView2's debugging port, Android emulator), run in CI on request. |
 | `package.json` | **The only version number**; the version shows in the app and the file names, and every edition takes it from here (Tauri via `"version": "../package.json"`, Gradle reads it, the workflow syncs `desktop/Cargo.toml`). |
 | `.github/workflows/build.yml` | Builds every edition on each push to `main`; files are attached to the run. Also runs smoke tests and releases on request. |
 
 ## Making a change
 1. Edit `src/` (or `desktop/`, `android/` for edition-specific changes). Host detection in `main.js`: `window.__TAURI__` (Windows), `window.OcvAndroid` (Android), otherwise web. Keep all of them working when changing file open/save, full screen or theme code.
-2. `npm ci && npm run build`; open the built HTML in a headless browser with a sample STEP and STL file, and check for page errors.
+2. `npm ci && npm run build`, then `node tests/ui/check.mjs <chrome> dist/offline-cad-viewer-v<version>.html <step> <stl>` (sample models: `bash tests/smoke/get-models.sh models`).
 3. For changes that affect the Windows or Android apps, run the **Build** workflow by hand with `smoke_test` ticked (or put `[smoke-test]` in the commit message; add `[smoke-debug]` to print screenshots into the logs).
 4. **Don't change the version** for ordinary changes. Note them in `.github/release-notes.md` for the next release.
 5. Push to `main`.
@@ -45,3 +46,4 @@ Read this first, whichever AI tool you are (Claude, Codex, Gemini, etc.). `CLAUD
 - Offline: keep every asset inline; no CDNs, remote fonts or network requests. The CSPs in `build.mjs` and `desktop/tauri.conf.json` must stay network-free.
 - Picking uses three-mesh-bvh with `indirect: true` so triangle order (and the triangle → part map) is preserved. Don't remove it.
 - GitHub's CI machines have no GPU and are slow; timings from smoke tests are not representative.
+- Toolbar: `#top` must not clip vertically (drop-down menus hang below it). It uses `overflow-x: clip`; `fitToolbar()` in `main.js` steps through classes `t1`–`t4` until it fits. Labels marked `.lbl.lo` hide first.

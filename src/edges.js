@@ -81,7 +81,7 @@ function computeEdges(pos, idx, triFace, cosThresh) {
             const f = ef[h];
             if (triFace) { if (triFace[f] !== triFace[t]) emit[h] = 1; }
             else if (fn[3 * f] * fn[3 * t] + fn[3 * f + 1] * fn[3 * t + 1] + fn[3 * f + 2] * fn[3 * t + 2] < cosThresh) emit[h] = 1;
-          } else if (ec[h] < 255) ec[h]++;
+          } else { if (ec[h] < 255) ec[h]++; emit[h] = 1; } // 3+ triangles on one edge (non-manifold): always an edge
           break;
         }
         h = (h + 1) & mask2;

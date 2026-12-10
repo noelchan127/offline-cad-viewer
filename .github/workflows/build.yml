@@ -44,6 +44,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Interface check (toolbar fits, menus clickable, picking, measuring, screenshots, phones, no network)
+        run: |
+          bash tests/smoke/get-models.sh models
+          (cd tests/ui && npm install --no-save --silent playwright-core@1)
+          node tests/ui/check.mjs "$(command -v google-chrome)" "$(ls dist/*.html | head -1)" models/as1-oc-214.stp models/cube.stl
       - id: ver
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Check release version

@@ -19,7 +19,7 @@
       "accept": {
         "model/step": [".step", ".stp"],
         "model/iges": [".iges", ".igs"],
-        "application/octet-stream": [".brep"],
+        "application/octet-stream": [".brep", ".brp"],
         "model/stl": [".stl"],
         "model/obj": [".obj"],
         "application/ply": [".ply"],
