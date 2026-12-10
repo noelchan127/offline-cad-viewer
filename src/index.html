@@ -203,6 +203,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
   #toast{bottom:calc(90px + env(safe-area-inset-bottom))}
   .fpanel{left:8px;right:8px;width:auto;top:8px}
   .card{margin:0 16px 70px;padding:26px 20px}
+  body:not(.has-model) #gizmo{display:none}
   .card p:nth-of-type(1){display:none}
   dialog{max-height:calc(100dvh - 24px)}
   .keys{grid-template-columns:auto 1fr}
@@ -321,7 +322,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
       <p>Drag and drop a file here, or choose one.</p>
       <div class="chips"><span class="chip">STEP / STP</span><span class="chip">IGES / IGS</span><span class="chip">BREP</span><span class="chip">STL</span><span class="chip">OBJ</span><span class="chip">PLY</span><span class="chip">3MF</span></div>
       <button class="tb primary" id="empty-open"><svg><use href="#i-open"/></svg>Choose file…</button>
-      <p class="privacy"><svg><use href="#i-lock"/></svg>Works offline. Your files never leave this computer.</p>
+      <p class="privacy"><svg><use href="#i-lock"/></svg>Works offline. Your files never leave this device.</p>
     </div>
   </div>
   <section class="fpanel" id="section-panel" hidden>

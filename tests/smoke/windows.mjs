@@ -48,14 +48,16 @@ async function connect() {
     } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error('could not connect to the app window');
+  let running = '';
+  try { running = execSync('tasklist /FI "IMAGENAME eq Offline CAD Viewer.exe" /FO CSV /NH').toString().trim(); } catch { /* ignore */ }
+  throw new Error('could not connect to the app window; app process: ' + (running || 'none'));
 }
 
 try {
   if (mode === 'tauri' || mode === 'tauri-picker') {
     const [, exe, model] = pos; [out, label] = pos.slice(3);
     fs.mkdirSync(out, { recursive: true });
-    const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` };
+    const env = { ...process.env, OCV_TEST_DEVTOOLS_PORT: String(PORT) };
     spawn(exe, mode === 'tauri' ? [path.resolve(model)] : [], { env, detached: true, stdio: 'ignore' }).unref();
     const { browser, page } = await connect();
     watch(page);

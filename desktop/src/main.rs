@@ -165,6 +165,19 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(opened)
+        .setup(|app| {
+            // The window is created here (not from the config) so the automated smoke tests can switch on
+            // WebView2's local debugging port. Only when OCV_TEST_DEVTOOLS_PORT is set; normal use never sets it.
+            let cfg = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("main window config");
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?;
+            if let Some(port) = std::env::var("OCV_TEST_DEVTOOLS_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {
+                builder = builder.additional_browser_args(&format!(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
+                ));
+            }
+            builder.build()?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             take_opened_files,
             read_opened_file,
