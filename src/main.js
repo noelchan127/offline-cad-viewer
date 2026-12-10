@@ -575,8 +575,11 @@ async function loadSources(sources, opts = {}) {
   const fileNodes = [];
   const pendingEdges = [];
   let tessMs = 0;
+  const failed = []; // files that could not be opened; the others still load
   try {
     for (const src of sources) {
+      const before = newParts.length;
+      try {
       const e = ext(src.name);
       const kind = FORMATS[e];
       const label = `Opening ${src.name}`;
@@ -600,6 +603,11 @@ async function loadSources(sources, opts = {}) {
       }
       node.file = { name: src.name, size: src.size, format: FORMAT_NAMES[e], buffer: keep };
       fileNodes.push(node);
+      } catch (err) {
+        if (err.message === 'cancelled' || job !== currentJob) throw err;
+        newParts.length = before; // drop anything half-read from this file
+        failed.push({ name: src.name, msg: err.message || String(err) });
+      }
     }
   } catch (err) {
     hideLoading();
@@ -609,11 +617,18 @@ async function loadSources(sources, opts = {}) {
   if (job !== currentJob) return;
   showLoading('Building scene…');
   await nextFrame();
-  if (!newParts.length) { hideLoading(); toast('No 3D geometry was found in this file.', true); return; }
+  if (!newParts.length) {
+    hideLoading();
+    if (failed.length === 1) toast(failed[0].msg, true);
+    else if (failed.length) toast(`None of the ${failed.length} files could be opened. ${failed[0].msg}`, true);
+    else toast('No 3D geometry was found in this file.', true);
+    return;
+  }
   setModel(newParts, fileNodes, performance.now() - t0, tessMs, opts.keepView);
   loadCount++;
   for (const pe of pendingEdges) pe();
   hideLoading();
+  if (failed.length) toast(`Could not open ${failed.map((f) => f.name).join(', ')}: ${failed.length === 1 ? failed[0].msg : 'no 3D geometry or unreadable.'}`, true);
 }
 
 function makePart(name, pos, nrm, idx, edges, color, list) {
@@ -643,14 +658,15 @@ function loadSTL(src, newParts, pendingEdges, label) {
         part.node = node;
         resolve(node);
       } else if (d.type === 'edges') {
-        w.removeEventListener('message', onMsg);
+        done();
         if (part) { part.edges = d.edges; if (parts.includes(part)) queueEdgeRebuild(); }
-      } else if (d.type === 'error') { w.removeEventListener('message', onMsg); reject(new Error(d.error)); }
+      } else if (d.type === 'error') { done(); reject(new Error(d.error)); }
     };
+    const done = () => { w.removeEventListener('message', onMsg); w.removeEventListener('error', onErr); };
     // If the worker dies (e.g. out of memory on a huge file), fail instead of waiting forever.
-    const onErr = () => { w.removeEventListener('message', onMsg); w.terminate(); geoWorker = null; reject(new Error('The file is too large to open on this device, or it is damaged.')); };
+    const onErr = () => { done(); w.terminate(); geoWorker = null; reject(new Error('The file is too large to open on this device, or it is damaged.')); };
     w.addEventListener('message', onMsg);
-    w.addEventListener('error', onErr, { once: true });
+    w.addEventListener('error', onErr);
     cancelHook = () => { w.removeEventListener('message', onMsg); w.removeEventListener('error', onErr); w.terminate(); geoWorker = null; reject(new Error('cancelled')); };
     showLoading(label, 'Reading triangles…');
     w.postMessage({ type: 'stl', id, buffer: src.buffer }, [src.buffer]);

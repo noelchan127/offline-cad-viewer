@@ -4,6 +4,8 @@
 // screenshots ignore "Include measurements", the page logs an error, or anything touches the network.
 import { chromium, devices } from 'playwright-core';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 
 const [chromePath, html, stepFile, stlFile] = process.argv.slice(2);
 const url = 'file://' + path.resolve(html);
@@ -80,6 +82,14 @@ for (const [w, h] of [[1920, 1080], [1400, 900], [1000, 760], [780, 700]]) {
     check(pink === 0, `screenshot without measurements has no measurement marks (${pink} marked pixels)`);
     await load(page, stlFile);
     check((await page.innerText('#status-msg')).startsWith('Loaded'), 'STL opens');
+    // A bad file among several must not stop the good ones from opening.
+    const bad = path.join(os.tmpdir(), 'ocv-empty.stl');
+    fs.writeFileSync(bad, 'solid empty\nendsolid empty\n');
+    const n = await page.evaluate(() => window.__ocv.loadCount);
+    await page.setInputFiles('#file', [path.resolve(stlFile), bad]);
+    await page.waitForFunction((k) => window.__ocv.loadCount > k && document.getElementById('loading').hidden, n, { timeout: 60000 });
+    check((await page.evaluate(() => window.__ocv.parts.length)) === 1 && (await page.innerText('#toast')).includes('ocv-empty.stl'),
+      'a bad file among several is skipped and reported');
   }
   check(errors.length === 0, `${w}px: no page errors ${JSON.stringify(errors)}`);
   check(net.length === 0, `${w}px: no network requests ${JSON.stringify(net)}`);

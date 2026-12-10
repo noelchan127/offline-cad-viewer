@@ -4,6 +4,14 @@ A fast viewer for 3D CAD files that runs entirely on your own device. Files are 
 
 **[Open the web version](https://noelchan127.github.io/offline-cad-viewer/)** · **[Download for Windows, Android or as a single HTML file](../../releases/latest)**
 
+![Offline CAD Viewer showing a STEP assembly with its parts list and the selected part's size](docs/screenshots/desktop-light.png)
+
+| Section view (dark mode) | Measuring in hidden-line view | On a phone |
+|---|---|---|
+| ![Section view through a STEP flange in dark mode](docs/screenshots/desktop-dark-section.png) | ![Measuring the 88 mm flange diameter in an orthographic hidden-line view](docs/screenshots/measure-hidden-line.png) | ![The viewer on an Android phone in dark mode](docs/screenshots/phone-dark.png) |
+
+<sub>Sample models from the CAx Implementor Forum test suite, via the occt-import-js test files.</sub>
+
 ## Opens
 
 | Format | Extensions | Notes |
