@@ -1,7 +1,17 @@
 // STEP / IGES / BREP worker. Appended after occt-import-js.js and edges.js at build time.
 let occtPromise = null;
 
-async function initOcct(gz) {
+function b64ToBytes(s) {
+  s = s.trim();
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
+  const b = atob(s);
+  const u = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  return u;
+}
+
+async function initOcct(b64) {
+  const gz = b64ToBytes(b64);
   const stream = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
   const wasm = new Uint8Array(await new Response(stream).arrayBuffer());
   return occtimportjs({ wasmBinary: wasm, locateFile: (p) => p });

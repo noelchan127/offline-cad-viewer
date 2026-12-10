@@ -17,7 +17,7 @@ function computeEdges(pos, idx, triFace, cosThresh) {
   const inv = 1 / (diag * 1e-6);
 
   // 1. Weld coincident vertices (open-addressing hash on quantised coords).
-  let cap = 1; while (cap < nv * 2) cap <<= 1;
+  let cap = 1; while (cap < nv * 1.25) cap <<= 1; // > vertex count, so probing always ends
   let mask = cap - 1;
   const table = new Int32Array(cap).fill(-1);
   const q = new Int32Array(nv * 3);
@@ -57,7 +57,7 @@ function computeEdges(pos, idx, triFace, cosThresh) {
 
   // 3. Edge table.
   const ne = ntri * 3;
-  let cap2 = 1; while (cap2 < ne * 1.5) cap2 <<= 1;
+  let cap2 = 1; while (cap2 < ne * 1.25) cap2 <<= 1; // > edge count, so probing always ends
   const mask2 = cap2 - 1;
   const ea = new Int32Array(cap2).fill(-1);
   const eb = new Int32Array(cap2);

@@ -26,11 +26,13 @@ function parseSTL(buf) {
   } else {
     const text = new TextDecoder().decode(new Uint8Array(buf));
     const re = /vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/g;
-    const out = [];
-    let m;
-    while ((m = re.exec(text))) out.push(+m[1], +m[2], +m[3]);
-    const usable = out.length - (out.length % 9);
-    pos = new Float32Array(out.slice(0, usable));
+    let out = new Float32Array(Math.max(9, Math.floor(text.length / 25))); // grows if needed
+    let n = 0, m;
+    while ((m = re.exec(text))) {
+      if (n + 3 > out.length) { const bigger = new Float32Array(out.length * 2); bigger.set(out); out = bigger; }
+      out[n++] = +m[1]; out[n++] = +m[2]; out[n++] = +m[3];
+    }
+    pos = out.slice(0, n - (n % 9));
   }
   // Flat (facet) normals, as an STL is a faceted surface.
   const nrm = new Float32Array(pos.length);

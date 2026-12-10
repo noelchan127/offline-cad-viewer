@@ -1,7 +1,9 @@
 name: Build
 
-# Builds every edition (web HTML, Windows installer + portable, Android APK) on each push.
-# A GitHub release is only published when this workflow is run by hand with "release" ticked.
+# Builds every edition on each push: the single HTML file, the web version (GitHub Pages),
+# the Windows app (installer + portable exe) and the Android app (APK + Play bundle).
+# A release is only published when this workflow is run by hand with "release" ticked;
+# the release also updates the web version on GitHub Pages.
 on:
   push:
     branches: [main]
@@ -25,12 +27,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.ref }}-${{ inputs.release || false }}
+  cancel-in-progress: ${{ !inputs.release }}
 
 jobs:
   web:
-    name: Web (single HTML file)
+    name: Web (HTML file + web version)
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
@@ -44,10 +46,28 @@ jobs:
       - run: npm run build
       - id: ver
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Check release version
+        if: inputs.release
+        run: |
+          if [ "${{ inputs.version }}" != "${{ steps.ver.outputs.version }}" ]; then
+            echo "::error::Version input '${{ inputs.version }}' does not match package.json '${{ steps.ver.outputs.version }}'"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: web
           path: dist/*.html
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-pages
+          path: dist/pages/
+          include-hidden-files: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-tauri
+          path: dist/tauri/index.html
           if-no-files-found: error
 
   windows:
@@ -64,32 +84,39 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop -> target
       - uses: actions/download-artifact@v8
         with:
-          name: web
-          path: web-dist
-      - name: Add the viewer page to the app
-        run: |
-          mkdir -p desktop/app
-          cp web-dist/*.html desktop/app/index.html
+          name: web-tauri
+          path: dist/tauri
       - name: Use the shared version number
-        working-directory: desktop
-        run: npm pkg set version=${{ needs.web.outputs.version }}
+        run: |
+          V=${{ needs.web.outputs.version }}
+          sed -i "0,/^version = \".*\"/s//version = \"$V\"/" desktop/Cargo.toml
+          grep -m1 '^version' desktop/Cargo.toml
       - working-directory: desktop
         run: npm ci
-      - name: Build installer and portable zip
+      - name: Build installer and app
         working-directory: desktop
-        run: npx electron-builder --win --x64 --publish never
+        run: npx tauri build --bundles nsis
+      - name: Name the files
+        run: |
+          V=${{ needs.web.outputs.version }}
+          mkdir -p out
+          cp desktop/target/release/bundle/nsis/*-setup.exe "out/offline-cad-viewer-v$V-windows-setup.exe"
+          cp "desktop/target/release/Offline CAD Viewer.exe" "out/offline-cad-viewer-v$V-windows-portable.exe"
+          ls -la out
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: |
-            desktop/dist/*-windows-setup.exe
-            desktop/dist/*-windows-portable.zip
+          path: out/*.exe
           if-no-files-found: error
 
   android:
-    name: Android (APK)
+    name: Android (APK + Play bundle)
     needs: web
     runs-on: ubuntu-latest
     steps:
@@ -100,7 +127,7 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '8.14.3'
       - uses: actions/download-artifact@v8
         with:
           name: web
@@ -109,42 +136,47 @@ jobs:
         run: |
           mkdir -p android/app/src/main/assets
           cp web-dist/*.html android/app/src/main/assets/index.html
-      - name: Load the release signing key
+      - name: Load the signing key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          elif [ "${{ inputs.release }}" = "true" ]; then
+            echo "::error::A release needs the Android signing key in the repository secrets (ANDROID_KEYSTORE_BASE64 etc.)."
+            exit 1
           else
-            echo "::warning::No release signing key in the repo secrets; the APK is signed with a temporary debug key."
+            echo "::warning::No signing key in the repository secrets; this test build is signed with a temporary debug key."
           fi
-      - name: Build APK
+      - name: Build APK and Play bundle
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --stacktrace
-      - name: Name the APK
+        run: gradle assembleRelease bundleRelease --no-daemon --stacktrace
+      - name: Name the files
         run: |
+          V=${{ needs.web.outputs.version }}
           mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk "out/offline-cad-viewer-v${{ needs.web.outputs.version }}-android.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "out/offline-cad-viewer-v$V-android.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "out/offline-cad-viewer-v$V-android-play.aab"
       - uses: actions/upload-artifact@v7
         with:
           name: android
-          path: out/*.apk
+          path: out/*
           if-no-files-found: error
 
   # Smoke tests: run on request (manual run with smoke_test, or a commit message containing [smoke-test]).
-  # Results (screenshots + report) are pushed to the ci-results-* branches.
+  # They install each app, open a STEP file and save screenshots; results go to the job logs and artifacts.
   test-windows:
     name: Smoke test (Windows)
     if: inputs.smoke_test || contains(github.event.head_commit.message, '[smoke-test]')
     needs: windows
     runs-on: windows-latest
-    permissions:
-      contents: write
+    env:
+      OCV_LOG_SHOTS: ${{ contains(github.event.head_commit.message, '[smoke-debug]') && '1' || '' }}
     defaults:
       run:
         shell: bash
@@ -157,11 +189,12 @@ jobs:
         with:
           name: windows
           path: win
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: web
       - name: Get test models
-        run: |
-          mkdir -p models
-          curl -sSfL -o models/as1-oc-214.stp https://raw.githubusercontent.com/kovacsv/occt-import-js/main/test/testfiles/cax-if/as1-oc-214/as1-oc-214.stp
-          curl -sSfL -o "models/cube.stl" "https://raw.githubusercontent.com/kovacsv/occt-import-js/main/test/testfiles/cube-10x10mm/Cube%2010x10.stl"
+        run: bash tests/smoke/get-models.sh models
       - run: npm install --no-save playwright-core@1
         working-directory: tests/smoke
       - name: Install silently with the setup exe
@@ -169,60 +202,45 @@ jobs:
         run: |
           $setup = Get-ChildItem win/*-windows-setup.exe | Select-Object -First 1
           Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
-          Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter '*.exe' -Depth 1 | Select-Object FullName
-      - uses: actions/download-artifact@v8
-        with:
-          name: web
-          path: web
-      - name: Test installed app (file opened by double-click / command line)
-        run: |
-          mkdir -p results
-          EXE="$(cygpath -u "$LOCALAPPDATA")/Programs/Offline CAD Viewer/Offline CAD Viewer.exe"
-          node tests/smoke/windows.mjs app "$EXE" models/as1-oc-214.stp results installed-step-arg
+          Get-ChildItem "$env:LOCALAPPDATA/Offline CAD Viewer" -Filter '*.exe' | Select-Object FullName, Length
+      - name: Test installed app (file opened by double-click / command line, then a second file)
+        run: node tests/smoke/windows.mjs tauri "$(cygpath -u "$LOCALAPPDATA")/Offline CAD Viewer/Offline CAD Viewer.exe" models/as1-oc-214.stp results installed --second models/cube.stl
       - name: Test installed app (file opened with the Open button)
         if: always()
-        run: |
-          EXE="$(cygpath -u "$LOCALAPPDATA")/Programs/Offline CAD Viewer/Offline CAD Viewer.exe"
-          node tests/smoke/windows.mjs app-picker "$EXE" models/as1-oc-214.stp results installed-step-picker
-      - name: Test portable app with an STL file
+        run: node tests/smoke/windows.mjs tauri-picker "$(cygpath -u "$LOCALAPPDATA")/Offline CAD Viewer/Offline CAD Viewer.exe" models/as1-oc-214.stp results installed-picker
+      - name: Test portable app
         if: always()
-        shell: pwsh
-        run: |
-          Expand-Archive -Path (Get-ChildItem win/*-windows-portable.zip | Select-Object -First 1).FullName -DestinationPath portable
-          node tests/smoke/windows.mjs app "portable/Offline CAD Viewer.exe" models/cube.stl results portable-stl
+        run: node tests/smoke/windows.mjs tauri "$(ls win/*-windows-portable.exe | head -1)" models/cube.stl results portable
       - name: Test the HTML file in Chrome (for comparison)
         if: always()
         shell: pwsh
         run: |
           $html = (Get-ChildItem web/*.html | Select-Object -First 1).FullName
           node tests/smoke/windows.mjs chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" $html models/as1-oc-214.stp results chrome-html
-      - name: Publish results
+      - name: Report
         if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd results
-          git init -q && git checkout -q -b ci-results-windows
-          git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Windows smoke test for ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" ci-results-windows
+        run: cat results/report.md | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-test-windows
+          path: results/
 
   test-android:
     name: Smoke test (Android emulator)
     if: inputs.smoke_test || contains(github.event.head_commit.message, '[smoke-test]')
     needs: android
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    env:
+      OCV_LOG_SHOTS: ${{ contains(github.event.head_commit.message, '[smoke-debug]') && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: android
           path: apk
-      - name: Get test model
-        run: |
-          mkdir -p models
-          curl -sSfL -o models/as1-oc-214.stp https://raw.githubusercontent.com/kovacsv/occt-import-js/main/test/testfiles/cax-if/as1-oc-214/as1-oc-214.stp
+      - name: Get test models
+        run: bash tests/smoke/get-models.sh models
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -230,21 +248,20 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 36
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash tests/smoke/android.sh "$(ls apk/*.apk | head -1)" models/as1-oc-214.stp results
-      - name: Publish results
+      - name: Report
         if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd results
-          git init -q && git checkout -q -b ci-results-android
-          git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Android smoke test for ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" ci-results-android
+        run: cat results/report.md | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-test-android
+          path: results/
 
   release:
     name: Publish release
@@ -255,14 +272,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - name: Check the version
-        run: |
-          if [ "${{ inputs.version }}" != "${{ needs.web.outputs.version }}" ]; then
-            echo "::error::Version input '${{ inputs.version }}' does not match package.json '${{ needs.web.outputs.version }}'"
-            exit 1
-          fi
       - uses: actions/download-artifact@v8
         with:
+          pattern: '{web,windows,android}'
           path: release-files
           merge-multiple: true
       - run: ls -la release-files
@@ -276,5 +288,27 @@ jobs:
           files: |
             release-files/*.html
             release-files/*.exe
-            release-files/*.zip
             release-files/*.apk
+            release-files/*.aab
+
+  pages:
+    name: Update web version (GitHub Pages)
+    if: github.event_name == 'workflow_dispatch' && inputs.release && !github.event.repository.private
+    needs: [web, release]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-pages
+          path: site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5

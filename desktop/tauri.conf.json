@@ -1,0 +1,125 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Offline CAD Viewer",
+  "mainBinaryName": "Offline CAD Viewer",
+  "version": "../package.json",
+  "identifier": "io.github.noelchan127.offlinecadviewer",
+  "build": {
+    "frontendDist": "../dist/tauri"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Offline CAD Viewer",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 480,
+        "minHeight": 360,
+        "center": true,
+        "dragDropEnabled": false,
+        "backgroundColor": "#f4f5f7"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src ipc: http://ipc.localhost blob: data:; base-uri 'none'; form-action 'none'",
+      "dangerousDisableAssetCspModification": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Noel Chan",
+    "copyright": "Copyright © 2026 Noel Chan. Licensed under the GNU GPL v3 or later.",
+    "homepage": "https://github.com/noelchan127/offline-cad-viewer",
+    "category": "Graphics and Design",
+    "shortDescription": "Offline viewer for 3D CAD files",
+    "longDescription": "Fast offline viewer for STEP, IGES, BREP, STL, OBJ, PLY and 3MF files. No file is uploaded and no internet connection is needed.",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../LICENSE",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "step",
+          "stp"
+        ],
+        "name": "STEP model",
+        "description": "STEP 3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "iges",
+          "igs"
+        ],
+        "name": "IGES model",
+        "description": "IGES 3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "brep",
+          "brp"
+        ],
+        "name": "BREP model",
+        "description": "OpenCASCADE BREP model",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "stl"
+        ],
+        "name": "STL mesh",
+        "description": "STL 3D mesh",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "obj"
+        ],
+        "name": "OBJ mesh",
+        "description": "OBJ 3D mesh",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "ply"
+        ],
+        "name": "PLY mesh",
+        "description": "PLY 3D mesh",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "3mf"
+        ],
+        "name": "3MF model",
+        "description": "3MF 3D model",
+        "role": "Viewer"
+      }
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    },
+    "resources": {
+      "THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md",
+      "../LICENSE": "LICENSE.txt"
+    }
+  }
+}

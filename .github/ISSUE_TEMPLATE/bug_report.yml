@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition
+      options:
+        - Web version (noelchan127.github.io)
+        - Windows app (installer)
+        - Windows app (portable)
+        - Android app
+        - HTML file
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in About, e.g. v1.0.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Device, operating system and browser
+      placeholder: e.g. Windows 11, Chrome 140 / Pixel 8, Android 16
+  - type: textarea
+    id: file
+    attributes:
+      label: Sample file
+      description: If a particular file fails, attach it (zip it if needed) or describe it. Only share files you are allowed to share.

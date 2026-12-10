@@ -1,124 +1,12 @@
 {
-  "name": "offline-cad-viewer-desktop",
-  "productName": "Offline CAD Viewer",
-  "version": "1.0.0",
-  "description": "Offline viewer for 3D CAD files (STEP, IGES, BREP, STL, OBJ, PLY, 3MF)",
-  "author": "Noel",
-  "license": "GPL-3.0-or-later",
-  "homepage": "https://github.com/noelchan127/offline-cad-viewer",
-  "main": "main.js",
+  "name": "offline-cad-viewer-windows",
   "private": true,
+  "description": "Windows app for Offline CAD Viewer (Tauri). The version comes from ../package.json.",
+  "license": "GPL-3.0-or-later",
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --win --x64 --publish never"
+    "build": "tauri build --bundles nsis"
   },
   "devDependencies": {
-    "electron": "45.7.0",
-    "electron-builder": "26.18.0"
-  },
-  "build": {
-    "appId": "io.github.noelchan127.offlinecadviewer",
-    "productName": "Offline CAD Viewer",
-    "copyright": "Copyright \u00a9 2026 Noel. Licensed under the GNU GPL v3.",
-    "directories": {
-      "output": "dist",
-      "buildResources": "build"
-    },
-    "files": [
-      "main.js",
-      "preload.js",
-      "app/**",
-      "build/icon.png",
-      "package.json"
-    ],
-    "asar": true,
-    "compression": "maximum",
-    "electronLanguages": [
-      "en-US",
-      "en-GB"
-    ],
-    "fileAssociations": [
-      {
-        "ext": [
-          "step",
-          "stp"
-        ],
-        "name": "STEP model",
-        "description": "STEP 3D model",
-        "role": "Viewer"
-      },
-      {
-        "ext": [
-          "iges",
-          "igs"
-        ],
-        "name": "IGES model",
-        "description": "IGES 3D model",
-        "role": "Viewer"
-      },
-      {
-        "ext": [
-          "brep",
-          "brp"
-        ],
-        "name": "BREP model",
-        "description": "OpenCASCADE BREP model",
-        "role": "Viewer"
-      },
-      {
-        "ext": "stl",
-        "name": "STL mesh",
-        "description": "STL 3D mesh",
-        "role": "Viewer"
-      },
-      {
-        "ext": "obj",
-        "name": "OBJ mesh",
-        "description": "OBJ 3D mesh",
-        "role": "Viewer"
-      },
-      {
-        "ext": "ply",
-        "name": "PLY mesh",
-        "description": "PLY 3D mesh",
-        "role": "Viewer"
-      },
-      {
-        "ext": "3mf",
-        "name": "3MF model",
-        "description": "3MF 3D model",
-        "role": "Viewer"
-      }
-    ],
-    "win": {
-      "icon": "build/icon.png",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "artifactName": "offline-cad-viewer-v${version}-windows-portable.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowElevation": true,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Offline CAD Viewer",
-      "uninstallDisplayName": "Offline CAD Viewer",
-      "license": "../LICENSE",
-      "artifactName": "offline-cad-viewer-v${version}-windows-setup.${ext}"
-    }
+    "@tauri-apps/cli": "2.13.0"
   }
 }

@@ -1,8 +1,8 @@
 # Offline CAD Viewer
 
-A fast viewer for 3D CAD files that works with **no internet connection**. Your files never leave your device.
+A fast viewer for 3D CAD files that runs entirely on your own device. Files are never uploaded and no internet connection is needed.
 
-Available as a single HTML file (any browser), a Windows app (installer or portable) and an Android app.
+**[Open the web version](https://noelchan127.github.io/offline-cad-viewer/)** · **[Download for Windows, Android or as a single HTML file](../../releases/latest)**
 
 ## Opens
 
@@ -11,49 +11,53 @@ Available as a single HTML file (any browser), a Windows app (installer or porta
 | STEP | `.step`, `.stp` | Assembly tree, part names and colours kept; shown in millimetres |
 | IGES | `.iges`, `.igs` | |
 | OpenCASCADE BREP | `.brep` | |
-| STL | `.stl` | Binary and ASCII; no units in the format, millimetres assumed |
+| STL | `.stl` | Binary and ASCII. The format has no units; millimetres are assumed |
 | OBJ, PLY, 3MF | `.obj`, `.ply`, `.3mf` | |
 
-STEP, IGES and BREP files are read with [Open CASCADE Technology](https://dev.opencascade.org/) (via [occt-import-js](https://github.com/kovacsv/occt-import-js)), the same geometry kernel FreeCAD uses.
+STEP, IGES and BREP files are read with [Open CASCADE Technology](https://dev.opencascade.org/) (through [occt-import-js](https://github.com/kovacsv/occt-import-js)), the geometry kernel FreeCAD also uses.
 
 ## Features
 
-- Model tree: show, hide, isolate, select; size and centre of any part
-- Standard views, axis gizmo, perspective / orthographic
-- Display styles: shaded + edges, shaded, hidden line, X-ray, edges only (true CAD face edges for STEP)
+- Model tree: show, hide, isolate and select parts; size and centre of any selection
+- Standard views, clickable axis gizmo, perspective and orthographic
+- Display styles: shaded with edges, shaded, hidden line, X-ray, edges only (real CAD face edges for STEP)
 - Section view along X, Y or Z
 - Point-to-point measuring with vertex snapping and ΔX / ΔY / ΔZ
-- Model colour, or colour individual parts
-- Screenshots up to 8K in PNG, JPEG or WebP, with transparent or white background
+- Model colour, or colour selected parts
+- Screenshots up to 8K as PNG, JPEG or WebP, with theme, white or transparent background
 - Full screen, light and dark mode, keyboard shortcuts, touch controls on phones and tablets
 
-## Download
+## Editions
 
-Get the latest version from the [Releases](../../releases) page:
-
-- **`…html`**: open it in Chrome, Edge, Firefox or Safari on any computer or phone.
-- **`…windows-setup.exe`**: installs for Windows 10/11 and lets you open CAD files by double-clicking.
-- **`…windows-portable.zip`**: unzip anywhere and run `Offline CAD Viewer.exe`, nothing installed.
-- **`…android.apk`**: Android 7 or later. Open CAD files from your file manager with "Open with".
+| Edition | Get it | Notes |
+|---|---|---|
+| Web | [noelchan127.github.io/offline-cad-viewer](https://noelchan127.github.io/offline-cad-viewer/) | Works offline after the first visit; can be installed as an app from Chrome or Edge |
+| Windows installer | `…windows-setup.exe` from [Releases](../../releases/latest) | Windows 10 / 11. Start menu entry; opens CAD files by double-click |
+| Windows portable | `…windows-portable.exe` from [Releases](../../releases/latest) | Runs without installing. Needs Microsoft Edge WebView2, included with Windows 10 / 11 |
+| Android | `…android.apk` from [Releases](../../releases/latest) | Android 7 or later. Opens CAD files from file managers ("Open with") and "Share" |
+| Single HTML file | `…html` from [Releases](../../releases/latest) | One file to keep; open it in any modern browser on any device |
 
 The Windows app is not code-signed, so Windows SmartScreen may warn the first time: choose **More info → Run anyway**.
 
 ## Privacy
 
-The viewer makes no network connections. The HTML page enforces this with a Content Security Policy, the Windows app blocks all network requests, and the Android app has no internet permission.
+The viewer makes no network connections. The web pages enforce this with a Content Security Policy, the Windows app uses the same policy, and the Android app has no internet permission. The web version's service worker only stores the app itself so it can start offline.
 
-## Building from source
+## Building
 
-Every push to `main` builds all editions with GitHub Actions (see `.github/workflows/build.yml`); the files are attached to the workflow run. A release is published by running the **Build** workflow manually with *release* ticked and the version from `package.json`.
+GitHub Actions builds every edition on each push to `main` (`.github/workflows/build.yml`); the files are attached to the workflow run. Running the **Build** workflow manually with *release* ticked and the version from `package.json` publishes a GitHub release and updates the web version.
 
-- `src/`, `build.mjs`: the viewer (web). `npm ci && npm run build` writes `dist/offline-cad-viewer-v<version>.html`.
-- `desktop/`: Windows app (Electron), packaged with electron-builder.
-- `android/`: Android app (WebView), built with Gradle.
+| Folder | What | Build |
+|---|---|---|
+| `src/`, `build.mjs`, `web/` | The viewer | `npm ci && npm run build` → `dist/` (single HTML file, `pages/` web version, `tauri/` page for the Windows app) |
+| `desktop/` | Windows app ([Tauri](https://tauri.app/)) | `cd desktop && npm ci && npx tauri build --bundles nsis` (after the web build) |
+| `android/` | Android app (WebView) | Copy the single HTML file to `android/app/src/main/assets/index.html`, then `gradle assembleRelease bundleRelease` |
+| `tests/smoke/` | Install-and-open tests for the Windows and Android apps | Run by the workflow on request |
 
 The version number lives only in `package.json`; the Windows and Android builds take it from there.
 
 ## Licence
 
-Copyright © 2026 Noel. Released under the [GNU General Public License v3.0](LICENSE) or later.
+Copyright © 2026 Noel Chan. Released under the [GNU General Public License v3.0](LICENSE) or later.
 
-Includes three.js (MIT), three-mesh-bvh (MIT), occt-import-js (LGPL-2.1) and Open CASCADE Technology (LGPL-2.1 with exception); Licence texts are shown in the app's About box. The Windows app also includes Electron (MIT) and Chromium, whose licences are installed alongside it; the Android app includes AndroidX libraries (Apache-2.0).
+Third-party components and their licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

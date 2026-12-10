@@ -1,6 +1,6 @@
 /*
  * Offline CAD Viewer — Android app shell.
- * Copyright (C) 2026 Noel. GNU GPL v3 or later; see LICENSE.
+ * Copyright (C) 2026 Noel Chan. GNU GPL v3 or later; see LICENSE.
  *
  * Shows the viewer page (bundled in assets) in a WebView, and adds what a browser page cannot do on its own:
  * opening files from other apps ("Open with" / "Share"), saving and sharing screenshots, full screen and
@@ -8,7 +8,6 @@
  */
 package io.github.noelchan127.offlinecadviewer;
 
-import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
@@ -16,11 +15,11 @@ import android.content.pm.ApplicationInfo;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.util.Base64;
-import android.view.WindowManager;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -30,7 +29,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -50,13 +53,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + HOST + "/assets/index.html";
     private static final int REQ_OPEN = 1;
     private static final int REQ_SAVE = 2;
 
     private WebView web;
+    private FrameLayout root;
     private WebViewAssetLoader loader;
     private ValueCallback<Uri[]> fileCallback;
     private byte[] pendingSave;
@@ -70,8 +74,33 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
 
+        // Edge-to-edge (required when targeting Android 15+): the page sits inside the system bars,
+        // and the root view's padding keeps it clear of them; its colour fills the bar areas.
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        root = new FrameLayout(this);
         web = new WebView(this);
-        setContentView(web);
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            return WindowInsetsCompat.CONSUMED;
+        });
+
+        // Back: let the page close dialogs, menus and panels first; otherwise leave the app.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                web.evaluateJavascript("window.__ocvBack ? window.__ocvBack() : ''", value -> {
+                    if (!"\"1\"".equals(value)) {
+                        setEnabled(false);
+                        getOnBackPressedDispatcher().onBackPressed();
+                        setEnabled(true);
+                    }
+                });
+            }
+        });
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -220,14 +249,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ------------------------------------------------------------------ back button
-    @Override
-    public void onBackPressed() {
-        web.evaluateJavascript("window.__ocvBack ? window.__ocvBack() : ''", value -> {
-            if (!"\"1\"".equals(value)) super.onBackPressed();
-        });
-    }
-
     @Override
     protected void onDestroy() {
         if (web != null) { web.destroy(); web = null; }
@@ -311,13 +332,6 @@ public class MainActivity extends Activity {
         public void setFullscreen(boolean on) {
             runOnUiThread(() -> {
                 fullscreen = on;
-                WindowCompat.setDecorFitsSystemWindows(getWindow(), !on);
-                if (Build.VERSION.SDK_INT >= 28) {
-                    WindowManager.LayoutParams lp = getWindow().getAttributes();
-                    lp.layoutInDisplayCutoutMode = on ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                            : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
-                    getWindow().setAttributes(lp);
-                }
                 WindowInsetsControllerCompat c = insets();
                 if (on) {
                     c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -333,9 +347,7 @@ public class MainActivity extends Activity {
         public void setBarsDark(boolean dark, String color) {
             runOnUiThread(() -> {
                 try {
-                    int c = Color.parseColor(color == null ? "" : color.trim());
-                    getWindow().setStatusBarColor(c);
-                    getWindow().setNavigationBarColor(c);
+                    root.setBackgroundColor(Color.parseColor(color == null ? "" : color.trim()));
                 } catch (Exception ignored) { }
                 WindowInsetsControllerCompat c = insets();
                 c.setAppearanceLightStatusBars(!dark);

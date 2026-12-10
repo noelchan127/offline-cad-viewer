@@ -1,0 +1,27 @@
+[package]
+name = "offline-cad-viewer"
+version = "1.0.0" # kept in step with ../package.json by the build workflow
+description = "Offline viewer for 3D CAD files"
+authors = ["Noel Chan"]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/noelchan127/offline-cad-viewer"
+edition = "2021"
+rust-version = "1.77.2"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"
+serde = { version = "1", features = ["derive"] }
+percent-encoding = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

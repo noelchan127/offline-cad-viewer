@@ -20,6 +20,7 @@ echo "- media id for $NAME: ${ID:-not found}" >> "$R"
 adb shell am start -W -a android.intent.action.VIEW -d "content://media/external/file/$ID" -t application/octet-stream --grant-read-uri-permission -n $PKG/.MainActivity >/dev/null
 sleep 40
 adb exec-out screencap -p > "$OUT/android-opened.png"
+if [ -n "${OCV_LOG_SHOTS:-}" ]; then for f in android-launch android-opened; do echo "SHOT $f $(base64 -w0 "$OUT/$f.png")"; done; fi
 adb logcat -d | grep -iE "chromium|CONSOLE|AndroidRuntime|FATAL|$PKG" | tail -200 > "$OUT/logcat.txt"
 echo "- crash lines in log: $(grep -c 'FATAL EXCEPTION' "$OUT/logcat.txt")" >> "$R"
 cat "$R"

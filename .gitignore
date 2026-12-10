@@ -1,8 +1,7 @@
 node_modules/
 dist/
-desktop/app/
-desktop/dist/
-desktop/build/icon.ico
+desktop/target/
+desktop/gen/
 android/.gradle/
 android/build/
 android/app/build/

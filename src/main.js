@@ -1,6 +1,6 @@
 /*
  * Offline CAD Viewer
- * Copyright (C) 2026 Noel
+ * Copyright (C) 2026 Noel Chan
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of the
  * GNU General Public License as published by the Free Software Foundation, either version 3 of the
@@ -30,10 +30,11 @@ const settings = Object.assign({}, DEFAULTS);
 try { Object.assign(settings, JSON.parse(localStorage.getItem('ocv-settings') || '{}')); } catch (e) { /* storage unavailable */ }
 settings.shot = Object.assign({}, DEFAULTS.shot, settings.shot || {});
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
-// Host shells: the Windows app (Electron preload exposes window.ocvHost) and the Android app (WebView exposes window.OcvAndroid).
+// Host shells: the Windows app (Tauri exposes window.__TAURI__) and the Android app (WebView exposes window.OcvAndroid).
 const ANDROID_HOST = window.OcvAndroid || null;
-const WIN_HOST = window.ocvHost || null;
-const EDITION = WIN_HOST ? 'Windows' : ANDROID_HOST ? 'Android' : 'Web';
+const TAURI = window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__ : null;
+const EDITION = TAURI ? 'windows' : ANDROID_HOST ? 'android' : /^https?:$/.test(location.protocol) ? 'web-online' : 'web-file';
+const WEB_URL = 'https://noelchan127.github.io/offline-cad-viewer/';
 const mqMobile = window.matchMedia('(max-width: 760px)');
 function saveSettings() { try { localStorage.setItem('ocv-settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
 
@@ -59,6 +60,7 @@ function applyTheme() {
   if (tu) tu.setAttribute('href', effectiveTheme() === 'dark' ? '#i-sun' : '#i-moon');
   if (window.__ocvReady) { updateDisplayMaterials(); requestRender(); }
   if (ANDROID_HOST) { try { ANDROID_HOST.setBarsDark(effectiveTheme() === 'dark', cssVar('--panel')); } catch (e) { /* older app */ } }
+  if (TAURI) TAURI.core.invoke('set_theme', { dark: effectiveTheme() === 'dark' }).catch(() => {});
 }
 mqDark.addEventListener('change', () => { if (settings.theme === 'system') applyTheme(); });
 applyTheme();
@@ -221,6 +223,15 @@ function partColorKey(p) {
   return p.color.map((v) => Math.round(v * 1000) / 1000).join(',');
 }
 function concatParts(list) {
+  if (list.length === 1) { // one part: use its arrays directly instead of copying them
+    const p = list[0];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(p.nrm, 3));
+    if (p.idx) g.setIndex(new THREE.BufferAttribute(p.idx, 1));
+    g.computeBoundingBox(); g.computeBoundingSphere();
+    return { geometry: g, triPart: p.id };
+  }
   let nv = 0, ni = 0;
   for (const p of list) { nv += p.pos.length / 3; ni += p.idx ? p.idx.length : p.pos.length / 3; }
   const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3);
@@ -269,11 +280,16 @@ function rebuildBatches() {
   applySection();
   // Build picking acceleration structures when the browser is idle.
   clearTimeout(bvhTimer);
-  bvhTimer = setTimeout(() => { for (const b of batches) ensureBVH(b); }, 400);
+  bvhTimer = setTimeout(() => {
+    const todo = batches.slice();
+    const step = () => { const b = todo.shift(); if (!b) return; if (batches.includes(b)) ensureBVH(b); idle(step); };
+    idle(step);
+  }, 400);
   requestRender();
 }
+const idle = (fn) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(fn, 50));
 function ensureBVH(mesh) {
-  if (!mesh.geometry.boundsTree) mesh.geometry.boundsTree = new MeshBVH(mesh.geometry, { maxLeafSize: 12 });
+  if (!mesh.geometry.boundsTree) mesh.geometry.boundsTree = new MeshBVH(mesh.geometry, { maxLeafSize: 12, indirect: true }) // indirect: keep triangle order so faceIndex still maps to the right part;
 }
 function rebuildEdges() {
   disposeObj(edgeLines); edgeLines = null;
@@ -440,6 +456,9 @@ gizmo.innerHTML = GZ.map((a) => `<line data-ln="${a.k}" stroke="${a.c}" stroke-w
   `<g data-ax="${a.k}" class="gz-dot" tabindex="-1"><circle r="${a.k[0] === '-' ? 6 : 9}" fill="${a.c}" ${a.k[0] === '-' ? 'fill-opacity=".55"' : ''}/>` +
   (a.k[0] === '-' ? '' : `<text text-anchor="middle" dy="3.6">${a.k.toUpperCase()}</text>`) + '</g>').join('');
 const _gv = new THREE.Vector3(), _gq = new THREE.Quaternion();
+const gzEls = {};
+for (const a of GZ) { gzEls[a.k] = { g: gizmo.querySelector(`[data-ax="${a.k}"]`), l: gizmo.querySelector(`[data-ln="${a.k}"]`) }; gzEls[a.k].l.setAttribute('x1', 50); gzEls[a.k].l.setAttribute('y1', 50); }
+let gzOrder = '';
 function updateGizmo() {
   _gq.copy(camera.quaternion).invert();
   const items = [];
@@ -448,13 +467,14 @@ function updateGizmo() {
     items.push({ a, x: 50 + _gv.x * 33, y: 50 - _gv.y * 33, z: _gv.z });
   }
   items.sort((p, q) => p.z - q.z);
+  const order = items.map((it) => it.a.k).join();
   for (const it of items) {
-    const g = gizmo.querySelector(`[data-ax="${it.a.k}"]`);
-    const l = gizmo.querySelector(`[data-ln="${it.a.k}"]`);
-    g.setAttribute('transform', `translate(${it.x.toFixed(1)} ${it.y.toFixed(1)})`);
-    l.setAttribute('x1', 50); l.setAttribute('y1', 50); l.setAttribute('x2', it.x.toFixed(1)); l.setAttribute('y2', it.y.toFixed(1));
-    gizmo.appendChild(l); gizmo.appendChild(g);
+    const el = gzEls[it.a.k];
+    el.g.setAttribute('transform', `translate(${it.x.toFixed(1)} ${it.y.toFixed(1)})`);
+    el.l.setAttribute('x2', it.x.toFixed(1)); el.l.setAttribute('y2', it.y.toFixed(1));
+    if (order !== gzOrder) { gizmo.appendChild(el.l); gizmo.appendChild(el.g); }
   }
+  gzOrder = order;
 }
 gizmo.addEventListener('click', (e) => {
   const g = e.target.closest('[data-ax]');
@@ -481,9 +501,7 @@ function getOcct() {
     };
     occtWorker.addEventListener('message', onMsg);
     occtWorker.addEventListener('error', (e) => reject(new Error(e.message || 'STEP engine failed to start')), { once: true });
-    const b64 = document.getElementById('w-wasm').textContent.trim();
-    const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    occtWorker.postMessage({ type: 'init', wasm: bin }, [bin.buffer]);
+    occtWorker.postMessage({ type: 'init', wasm: document.getElementById('w-wasm').textContent }); // base64, decoded in the worker
   });
   occtReady.catch(() => { killOcct(); });
   return occtReady;
@@ -495,19 +513,28 @@ function getGeo() { if (!geoWorker) geoWorker = workerFromScript('w-geo'); retur
 let jobSeq = 0;
 let currentJob = 0;
 function runOcct(format, buffer, onProgress) {
-  return getOcct().then((w) => new Promise((resolve, reject) => {
-    const id = ++jobSeq;
-    const onMsg = (ev) => {
-      const d = ev.data;
-      if (d.id !== id) return;
-      if (d.type === 'progress') onProgress(d.text);
-      else if (d.type === 'result') { w.removeEventListener('message', onMsg); resolve(d); }
-      else if (d.type === 'error') { w.removeEventListener('message', onMsg); if (d.fatal) killOcct(); reject(new Error(d.error)); }
-    };
-    w.addEventListener('message', onMsg);
-    cancelHook = () => { w.removeEventListener('message', onMsg); killOcct(); reject(new Error('cancelled')); };
-    w.postMessage({ type: 'read', id, format, buffer, params: QUALITY[settings.quality] || null }, [buffer]);
-  }));
+  return new Promise((resolve, reject) => {
+    let done = false, cleanup = () => {};
+    const finish = (fn, v) => { if (done) return; done = true; cleanup(); fn(v); };
+    cancelHook = () => { killOcct(); finish(reject, new Error('cancelled')); };
+    getOcct().then((w) => {
+      if (done) return;
+      const id = ++jobSeq;
+      const onMsg = (ev) => {
+        const d = ev.data;
+        if (d.id !== id) return;
+        if (d.type === 'progress') onProgress(d.text);
+        else if (d.type === 'result') finish(resolve, d);
+        else if (d.type === 'error') { if (d.fatal) killOcct(); finish(reject, new Error(d.error)); }
+      };
+      // The worker can die outright (e.g. out of memory on a phone): fail instead of waiting forever.
+      const onErr = () => { killOcct(); finish(reject, new Error('The STEP engine ran out of memory or stopped. Try STEP detail "Coarse" in Settings, or a smaller file.')); };
+      w.addEventListener('message', onMsg);
+      w.addEventListener('error', onErr);
+      cleanup = () => { w.removeEventListener('message', onMsg); w.removeEventListener('error', onErr); };
+      w.postMessage({ type: 'read', id, format, buffer, params: QUALITY[settings.quality] || null }, [buffer]);
+    }, (e) => finish(reject, e));
+  });
 }
 let cancelHook = null;
 let loadCount = 0;
@@ -532,8 +559,10 @@ async function openFiles(fileList) {
   if (rejected.length) toast(`Skipped unsupported: ${rejected.map((f) => f.name).join(', ')}`, true);
 }
 
-async function loadSources(sources) {
+async function loadSources(sources, opts = {}) {
   const job = ++currentJob;
+  // Keep a copy of the files only if a STEP/IGES/BREP file is among them (needed to re-mesh at another detail level).
+  const keepBuffers = sources.some((s) => FORMATS[ext(s.name)] === 'occt');
   const t0 = performance.now();
   const newParts = [];
   const fileNodes = [];
@@ -544,7 +573,7 @@ async function loadSources(sources) {
       const e = ext(src.name);
       const kind = FORMATS[e];
       const label = `Opening ${src.name}`;
-      const keep = src.buffer.slice(0); // retained so the file can be re-tessellated
+      const keep = keepBuffers ? src.buffer.slice(0) : null;
       showLoading(label, fmtBytes(src.size));
       await nextFrame();
       let node;
@@ -574,7 +603,7 @@ async function loadSources(sources) {
   showLoading('Building scene…');
   await nextFrame();
   if (!newParts.length) { hideLoading(); toast('No 3D geometry was found in this file.', true); return; }
-  setModel(newParts, fileNodes, performance.now() - t0, tessMs);
+  setModel(newParts, fileNodes, performance.now() - t0, tessMs, opts.keepView);
   loadCount++;
   for (const pe of pendingEdges) pe();
   hideLoading();
@@ -612,6 +641,7 @@ function loadSTL(src, newParts, pendingEdges, label) {
       } else if (d.type === 'error') { w.removeEventListener('message', onMsg); reject(new Error(d.error)); }
     };
     w.addEventListener('message', onMsg);
+    cancelHook = () => { w.removeEventListener('message', onMsg); w.terminate(); geoWorker = null; reject(new Error('cancelled')); };
     showLoading(label, 'Reading triangles…');
     w.postMessage({ type: 'stl', id, buffer: src.buffer }, [src.buffer]);
   });
@@ -682,7 +712,7 @@ function buildOcctTree(root, meshParts, fileName) {
   return { name: fileName, children: node.parts.length || node.name ? [node] : node.children, parts: [] };
 }
 
-function setModel(newParts, fileNodes, ms, tessMs) {
+function setModel(newParts, fileNodes, ms, tessMs, keepView) {
   parts = newParts;
   selection.clear();
   clearMeasurements();
@@ -701,8 +731,8 @@ function setModel(newParts, fileNodes, ms, tessMs) {
   const nm = loadedFiles.map((f) => f.name).join(', ');
   document.title = `${nm} — Offline CAD Viewer v${APP_VERSION}`;
   $('#status-file').textContent = nm;
-  const viewName = camera.position.lengthSq() === 0 ? 'iso' : null;
-  fitTo(sceneBox, viewName ? viewDir('iso') : viewDir('iso'), false);
+  if (!keepView) fitTo(sceneBox, viewDir('iso'), false);
+  requestRender();
   updateInfo();
   setStatus(`Loaded ${parts.length.toLocaleString()} part${parts.length === 1 ? '' : 's'}, ${tris.toLocaleString()} triangles in ${(ms / 1000).toFixed(2)} s`);
 }
@@ -795,11 +825,6 @@ function refreshTree() {
     else refreshRowState(row, [parts[+row.dataset.part]]);
   }
 }
-function findNode(n, id) {
-  if (n._id === id) return n;
-  for (const c of n.children) { const r = findNode(c, id); if (r) return r; }
-  return null;
-}
 function setVisible(list, v) {
   for (const p of list) p.visible = v;
   for (const p of list) if (!v) selection.delete(p.id);
@@ -814,8 +839,7 @@ function selectParts(list, additive) {
   refreshTree();
 }
 function revealInTree(p) {
-  const chain = [];
-  let n = p.node;
+  const n = p.node;
   const parentOf = (target, cur = treeRoot, path = []) => {
     if (cur === target) return path;
     for (const c of cur.children) { const r = parentOf(target, c, [...path, c]); if (r) return r; }
@@ -877,7 +901,8 @@ function pick(clientX, clientY) {
   const hits = raycaster.intersectObjects(targets, false);
   for (const h of hits) {
     if (sectionOn && clipPlane.distanceToPoint(h.point) < 0) continue;
-    h.part = parts[h.object.userData.triPart[h.faceIndex]];
+    const tp = h.object.userData.triPart;
+    h.part = parts[typeof tp === 'number' ? tp : tp[h.faceIndex]];
     return h;
   }
   return null;
@@ -1153,6 +1178,9 @@ async function doShot(share) {
     if (ANDROID_HOST) {
       const b64 = await blobToBase64(blob);
       if (share) ANDROID_HOST.shareFile(b64, name, blob.type); else ANDROID_HOST.saveFile(b64, name, blob.type);
+    } else if (TAURI && !share) {
+      const saved = await TAURI.core.invoke('save_file', new Uint8Array(await blob.arrayBuffer()), { headers: { 'x-file-name': encodeURIComponent(name) } });
+      if (saved) toast('Saved ' + saved);
     } else if (share) {
       try { await navigator.share({ files: [new File([blob], name, { type: blob.type })], title: name }); }
       catch (e) { if (e.name !== 'AbortError') throw e; }
@@ -1184,7 +1212,6 @@ async function captureImage(o) {
   const mime = o.format === 'jpeg' ? 'image/jpeg' : o.format === 'webp' ? 'image/webp' : 'image/png';
   const bgMode = o.format === 'jpeg' && o.bg === 'transparent' ? 'theme' : o.bg;
   const bgColor = bgMode === 'white' ? '#ffffff' : cssVar('--vp-solid');
-  const darkBg = bgMode === 'white' ? false : bgMode === 'transparent' ? effectiveTheme() === 'dark' : effectiveTheme() === 'dark';
   // Save state
   const prev = { bg: scene.background, pr: renderer.getPixelRatio(), edge: edgeMat.color.clone(), hidden: hiddenLineMat.color.clone(), pts: ptsMat.size, hover: hoverPt.visible, edgesVis: edgeLines ? edgeLines.visible : false };
   scene.background = bgMode === 'transparent' ? null : new THREE.Color(bgColor);
@@ -1264,11 +1291,17 @@ async function captureImage(o) {
 
 // ---------------------------------------------------------------- full screen
 const fsBtn = $('#btn-fs');
-const fsEnabled = ANDROID_HOST || document.fullscreenEnabled || document.webkitFullscreenEnabled;
+const fsEnabled = ANDROID_HOST || TAURI || document.fullscreenEnabled || document.webkitFullscreenEnabled;
 if (!fsEnabled) fsBtn.hidden = true;
+let hostFullscreen = false;
+function setHostFullscreen(on) {
+  if (ANDROID_HOST) ANDROID_HOST.setFullscreen(on);
+  else if (TAURI) TAURI.core.invoke('set_fullscreen', { on }).then(() => { hostFullscreen = on; onFs(on); }).catch(() => {});
+}
 function toggleFullscreen() {
   if (!fsEnabled) return;
-  if (ANDROID_HOST) { ANDROID_HOST.setFullscreen(!ANDROID_HOST.isFullscreen()); return; }
+  if (ANDROID_HOST) { setHostFullscreen(!ANDROID_HOST.isFullscreen()); return; }
+  if (TAURI) { setHostFullscreen(!hostFullscreen); return; }
   const el = document.fullscreenElement || document.webkitFullscreenElement;
   if (el) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
   else { const r = document.documentElement; const req = r.requestFullscreen || r.webkitRequestFullscreen; const pr = req.call(r, { navigationUI: 'hide' }); if (pr && pr.catch) pr.catch(() => toast('Full screen is not available here.', true)); }
@@ -1284,7 +1317,7 @@ const onFs = (forced) => {
 document.addEventListener('fullscreenchange', () => onFs());
 document.addEventListener('webkitfullscreenchange', () => onFs());
 
-// ---------------------------------------------------------------- files handed over by the Windows / Android app
+// ---------------------------------------------------------------- files handed over by the Windows / Android app, or an installed web app
 function openSources(list) {
   const ok = list.filter((f) => FORMATS[ext(f.name)]);
   if (!ok.length) { if (list.length) toast(`Unsupported file type: ${list.map((f) => f.name).join(', ')}`, true); return; }
@@ -1305,6 +1338,21 @@ async function pullAndroidFiles() {
     openSources(sources);
   } catch (e) { hideLoading(); toast('Could not open the file: ' + e.message, true); }
 }
+async function pullTauriFiles() {
+  let list = [];
+  try { list = await TAURI.core.invoke('take_opened_files'); } catch (e) { return; }
+  if (!list.length) return;
+  showLoading('Opening ' + list.map((f) => f.name).join(', '));
+  try {
+    const sources = [];
+    for (const f of list) {
+      const buf = await TAURI.core.invoke('read_opened_file', { id: f.id });
+      sources.push({ name: f.name, size: buf.byteLength, buffer: buf });
+    }
+    hideLoading();
+    openSources(sources);
+  } catch (e) { hideLoading(); toast('Could not open the file: ' + (e.message || e), true); }
+}
 window.__ocvHostEvent = (type, arg) => {
   if (type === 'open') pullAndroidFiles();
   else if (type === 'fullscreen') onFs(!!arg);
@@ -1320,6 +1368,13 @@ window.__ocvBack = () => {
   if (ANDROID_HOST && ANDROID_HOST.isFullscreen()) { ANDROID_HOST.setFullscreen(false); return '1'; }
   return '';
 };
+// Links to the project pages open in the normal browser from the apps.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="https://"]');
+  if (!a || !TAURI) return;
+  e.preventDefault();
+  TAURI.core.invoke('open_url', { url: a.href }).catch(() => {});
+});
 
 // ---------------------------------------------------------------- colours
 const SWATCHES = ['#b4bac2', '#e8e8e8', '#8a9099', '#4a5058', '#d8c9a8', '#c47c3b', '#d64545', '#e0a030', '#4caf50', '#2f6fde', '#7b5cd6', '#1a1a1a'];
@@ -1382,7 +1437,7 @@ const qSel = $('#set-quality'); qSel.value = settings.quality;
 qSel.addEventListener('change', async () => {
   settings.quality = qSel.value; saveSettings();
   const brepFiles = loadedFiles.filter((f) => ['STEP', 'IGES', 'BREP'].includes(f.format));
-  if (brepFiles.length) await loadSources(loadedFiles.map((f) => ({ name: f.name, size: f.size, buffer: f.buffer.slice(0) })));
+  if (brepFiles.length && loadedFiles.every((f) => f.buffer)) await loadSources(loadedFiles.map((f) => ({ name: f.name, size: f.size, buffer: f.buffer.slice(0) })), { keepView: true });
 });
 const colSel = $('#set-colors'); colSel.checked = settings.fileColors;
 colSel.addEventListener('change', () => { settings.fileColors = colSel.checked; saveSettings(); rebuildBatches(); });
@@ -1416,7 +1471,8 @@ $('#btn-about').addEventListener('click', () => about.showModal());
 $('#about-close').addEventListener('click', () => about.close());
 about.addEventListener('click', (e) => { if (e.target === about) about.close(); });
 $$('.ver').forEach((el) => { el.textContent = 'v' + APP_VERSION; });
-$('#edition').textContent = EDITION === 'Web' ? 'Web (single HTML file)' : EDITION + ' app';
+$('#edition').textContent = { windows: 'Windows app', android: 'Android app', 'web-online': 'Web version', 'web-file': 'Web (single HTML file)' }[EDITION];
+if (EDITION === 'web-online') $('#web-line').hidden = true;
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
@@ -1430,7 +1486,7 @@ window.addEventListener('keydown', (e) => {
     e: () => { const order = ['shaded-edges', 'shaded', 'hidden', 'xray', 'wire']; displaySel.value = order[(order.indexOf(settings.display) + 1) % order.length]; displaySel.dispatchEvent(new Event('change')); },
     h: () => { const l = parts.filter((p) => selection.has(p.id)); if (l.length) setVisible(l, false); },
     H: () => setVisible(parts, true), i: isolate, t: () => $('#btn-theme').click(),
-    Escape: () => { if (measuring && measureStart) { overlayRoot.remove(measureStart.obj); measureStart = null; requestRender(); } else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
+    Escape: () => { if (TAURI && hostFullscreen) setHostFullscreen(false); else if (measuring && measureStart) { overlayRoot.remove(measureStart.obj); measureStart = null; requestRender(); } else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
   };
   const fn = k === 'H' ? map.H : k === 'F' ? toggleFullscreen : (map[k] || map[k.toLowerCase()]);
   if (fn) { fn(); e.preventDefault(); }
@@ -1445,8 +1501,24 @@ $('#btn-proj').setAttribute('aria-pressed', String(settings.projection === 'orth
 $('#btn-proj .lbl').textContent = settings.projection === 'ortho' ? 'Ortho' : 'Persp';
 window.__ocvReady = true;
 applyTheme();
-if (WIN_HOST) { WIN_HOST.onOpenFiles((files) => openSources(files.map((f) => ({ name: f.name, size: f.data.byteLength, buffer: f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength) })))); WIN_HOST.ready(); }
+if (TAURI) { TAURI.event.listen('open-files', () => pullTauriFiles()); pullTauriFiles(); }
 if (ANDROID_HOST) pullAndroidFiles();
+// Installed web app (PWA): files opened with it from the desktop.
+if ('launchQueue' in window) {
+  window.launchQueue.setConsumer(async (params) => {
+    if (!params.files || !params.files.length) return;
+    openFiles(await Promise.all(params.files.map((h) => h.getFile())));
+  });
+}
+// Web version on GitHub Pages: works offline after the first visit.
+if (window.isSecureContext && /^https?:$/.test(location.protocol) && 'serviceWorker' in navigator && document.querySelector('link[rel=manifest]')) {
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      if (nw && navigator.serviceWorker.controller) nw.addEventListener('statechange', () => { if (nw.state === 'activated') toast('A new version is ready. Reload the page to use it.'); });
+    });
+  }).catch(() => {});
+}
 updateDisplayMaterials();
 updateInfo();
 resize();
@@ -1455,4 +1527,4 @@ setStatus('Ready — open or drop a file');
 const warm = () => { getOcct().then(() => setStatus(parts.length ? $('#status-msg').textContent : 'Ready — STEP engine loaded')).catch(() => {}); };
 if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 2500 }); else setTimeout(warm, 1200);
 // Test hook (used by the automated tests only).
-window.__ocv = { captureImage, get loadCount() { return loadCount; }, loadSources, get parts() { return parts; }, setView, setSection, setMeasuring, get selection() { return selection; }, selectParts };
+window.__ocv = { pick, captureImage, get loadCount() { return loadCount; }, loadSources, get parts() { return parts; }, setView, setSection, setMeasuring, get selection() { return selection; }, selectParts };

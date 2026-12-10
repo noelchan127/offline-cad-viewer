@@ -11,12 +11,12 @@ def ks = System.getenv('ANDROID_KEYSTORE_FILE')
 
 android {
     namespace 'io.github.noelchan127.offlinecadviewer'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'io.github.noelchan127.offlinecadviewer'
         minSdk 24
-        targetSdk 34
+        targetSdk 36 // Google Play requires API 36 for new apps and updates from 31 Aug 2026
         versionCode v[0] * 10000 + v[1] * 100 + v[2]
         versionName appVersion
     }
@@ -49,6 +49,7 @@ android {
 }
 
 dependencies {
-    implementation 'androidx.webkit:webkit:1.12.1'
-    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'androidx.core:core:1.16.0'
 }

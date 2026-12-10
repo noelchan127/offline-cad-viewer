@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#2f6fde">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
+__CSP_META__
 <meta name="description" content="Offline viewer for 3D CAD files (STEP, IGES, BREP, STL, OBJ, PLY, 3MF). Runs entirely in your browser; files never leave your computer.">
 <title>Offline CAD Viewer v__VERSION__</title>
+__HEAD_EXTRA__
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 28 9.5v13L16 29 4 22.5v-13z' fill='%232f81f7'/%3E%3Cpath d='M16 3 28 9.5 16 16 4 9.5z' fill='%2379b0ff'/%3E%3Cpath d='M16 16v13l12-6.5v-13z' fill='%231a5fc4'/%3E%3C/svg%3E">
 <style>
 :root{--font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,"Cascadia Mono","Consolas",monospace;--r:8px;--ax-x:#e5484d;--ax-y:#30a46c;--ax-z:#3e7bfa}
@@ -95,7 +96,7 @@ body:not(.has-model) #gizmo{opacity:.35;pointer-events:none}
 .mlabel{position:absolute;left:0;top:0;background:#ff3b6b;color:#fff;font:600 12px var(--mono);padding:2px 7px;border-radius:5px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 #empty{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
 body.has-model #empty{display:none}
-.card{pointer-events:auto;text-align:center;max-width:480px;padding:34px 36px;border:1.5px dashed color-mix(in srgb,var(--muted) 45%,transparent);border-radius:16px;background:color-mix(in srgb,var(--panel) 70%,transparent);backdrop-filter:blur(4px)}
+.card{pointer-events:auto;text-align:center;max-width:480px;padding:34px 36px;border:1.5px dashed color-mix(in srgb,var(--muted) 45%,transparent);border-radius:16px;background:color-mix(in srgb,var(--panel) 88%,transparent)}
 .card h2{margin:12px 0 4px;font-size:18px;font-weight:650}
 .card p{margin:4px 0;color:var(--muted)}
 .card .big{width:56px;height:56px;color:var(--accent);stroke-width:1.2}
@@ -115,7 +116,7 @@ body.dragging #viewport::after{content:"Drop to open";position:absolute;inset:12
 .fpanel dl{margin-bottom:8px}
 .fpanel .tb{height:28px;border-color:var(--border);width:100%;justify-content:center}
 #sec-val{font:12px var(--mono);color:var(--muted)}
-#loading{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(2px)}
+#loading{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 65%,transparent)}
 #loading[hidden]{display:none}
 .lbox{min-width:280px;max-width:420px;text-align:center;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:22px 26px}
 .spin{width:30px;height:30px;margin:0 auto 12px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite}
@@ -364,8 +365,11 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
   <div class="dlg">
     <header><svg class="logo"><use href="#i-logo"/></svg><div><h2>Offline CAD Viewer</h2><span class="muted">Version <span class="ver"></span> · <span id="edition"></span></span></div><button class="ib" id="about-close" title="Close"><svg><use href="#i-x"/></svg></button></header>
     <div class="body">
-      <p>A fast, fully offline viewer for 3D CAD and mesh files. Everything runs on your own device. No internet connection is needed and no file ever leaves your computer.</p>
-      <p><b>Author:</b> Noel<br><b>Project page:</b> <a href="https://github.com/noelchan127/offline-cad-viewer" target="_blank" rel="noopener noreferrer">github.com/noelchan127/offline-cad-viewer</a></p>
+      <p>A fast, offline viewer for 3D CAD and mesh files. Everything runs on your own device: no file is ever uploaded, and no internet connection is needed.</p>
+      <p><b>Author:</b> Noel Chan<br><b>Project page:</b> <a href="https://github.com/noelchan127/offline-cad-viewer" target="_blank" rel="noopener noreferrer">github.com/noelchan127/offline-cad-viewer</a></p>
+      <h3>Get it</h3>
+      <p id="web-line"><b>Web version:</b> <a href="https://noelchan127.github.io/offline-cad-viewer/" target="_blank" rel="noopener noreferrer">noelchan127.github.io/offline-cad-viewer</a> — runs in your browser; after the first visit it also works offline and can be installed as an app.</p>
+      <p><b>Downloads:</b> <a href="https://github.com/noelchan127/offline-cad-viewer/releases/latest" target="_blank" rel="noopener noreferrer">latest release</a> — Windows installer, Windows portable, Android app and a single HTML file you can keep and open in any browser.</p>
       <h3>Supported files</h3>
       <p>STEP (.step, .stp), IGES (.iges, .igs) and OpenCASCADE BREP (.brep) are converted to a display mesh in millimetres, with the assembly structure and colours kept. STL, OBJ, PLY and 3MF meshes are shown as stored; these formats carry no units, so millimetres are assumed.</p>
       <h3>Touch (phones and tablets)</h3>
@@ -381,7 +385,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
         <kbd>Shift+F</kbd><span>Full screen</span><kbd>Esc</kbd><span>Cancel / clear selection</span><kbd>Dbl-click</kbd><span>Zoom to part</span><span></span><span></span>
       </div>
       <h3>Licence</h3>
-      <p>Copyright © 2026 Noel.</p>
+      <p>Copyright © 2026 Noel Chan.</p>
       <p>This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.</p>
       <p>This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.</p>
       <details class="lic"><summary>GNU General Public License v3.0 (full text)</summary><pre>__GPL3__</pre></details>
@@ -391,6 +395,8 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
       <details class="lic"><summary>three-mesh-bvh __BVH_VER__ — MIT Licence</summary><pre>__BVH_LIC__</pre></details>
       <details class="lic"><summary>occt-import-js __OCCTJS_VER__ — LGPL 2.1</summary><pre>__OCCTJS_LIC__</pre></details>
       <details class="lic"><summary>Open CASCADE Technology — LGPL 2.1 with exception</summary><pre>__OCCT_LIC__</pre></details>
+      <details class="lic"><summary>AndroidX libraries (Android app) — Apache License 2.0</summary><pre>__APACHE_LIC__</pre></details>
+__EXTRA_LICENSES__
     </div>
   </div>
 </dialog>
