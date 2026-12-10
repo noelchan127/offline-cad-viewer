@@ -48,8 +48,9 @@ const template = fs.readFileSync('src/index.html', 'utf8');
 const rustLicences = fs.existsSync('desktop/THIRD_PARTY_LICENSES.md')
   ? `      <details class="lic"><summary>Tauri and other Rust libraries (Windows app)</summary><pre>${html(fs.readFileSync('desktop/THIRD_PARTY_LICENSES.md', 'utf8')).replace(/&amp;quot;/g, '&quot;')}</pre></details>` : '';
 function render(csp, headExtra, extraLicences = '') {
-  let out = template.replace('__CSP_META__', csp ? `<meta http-equiv="Content-Security-Policy" content="${csp}">` : '')
-    .replace('__HEAD_EXTRA__', headExtra || '').replace('__EXTRA_LICENSES__', extraLicences);
+  // Function replacers: inserted text may contain "$" sequences, which a plain replacement string would interpret.
+  let out = template.replace('__CSP_META__', () => (csp ? `<meta http-equiv="Content-Security-Policy" content="${csp}">` : ''))
+    .replace('__HEAD_EXTRA__', () => headExtra || '').replace('__EXTRA_LICENSES__', () => extraLicences);
   for (const [k, v] of Object.entries(common)) out = out.split(k).join(v);
   return out;
 }
