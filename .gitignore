@@ -1,0 +1,13 @@
+node_modules/
+dist/
+desktop/app/
+desktop/dist/
+desktop/build/icon.ico
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/index.html
+*.jks
+*.keystore
+.DS_Store
