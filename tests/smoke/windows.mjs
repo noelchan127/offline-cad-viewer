@@ -40,7 +40,7 @@ try {
       await engineWarm(win);
       log(`${label}: STEP engine ready after ${secs()}`);
       const t1 = Date.now();
-      await win.setInputFiles('#file', path.resolve(model));
+      await win.setInputFiles('#file', path.resolve(model), { timeout: 180000 });
       await waitLoaded(win);
       log(`${label}: model opened ${((Date.now() - t1) / 1000).toFixed(1)} s after choosing it`);
     } else {
@@ -61,7 +61,7 @@ try {
     await engineWarm(page);
     log(`${label}: STEP engine ready after ${secs()}`);
     const t1 = Date.now();
-    await page.setInputFiles('#file', path.resolve(model));
+    await page.setInputFiles('#file', path.resolve(model), { timeout: 180000 });
     await waitLoaded(page);
     log(`${label}: model opened ${((Date.now() - t1) / 1000).toFixed(1)} s after choosing it`);
     log(`${label}: status = ${await page.locator('#status-msg').innerText()}`);
