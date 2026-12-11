@@ -106,7 +106,7 @@ body.has-model #empty{display:none}
 .privacy{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:16px!important;font-size:12px}
 .privacy svg{width:14px;height:14px}
 body.dragging #viewport::after{content:"Drop to open";position:absolute;inset:12px;display:grid;place-items:center;border:2px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);font-size:18px;font-weight:600;pointer-events:none}
-.fpanel{position:absolute;top:12px;left:12px;z-index:5;width:250px;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:10px 12px}
+.fpanel{position:absolute;top:12px;left:12px;z-index:5;width:250px;max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:10px 12px}
 .fpanel header{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:8px}
 .fpanel header .ib{margin-left:auto}
 .fpanel .seg{margin:0 0 10px}
@@ -225,7 +225,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
   #viewport{margin-bottom:0}
   #gizmo{bottom:calc(84px + env(safe-area-inset-bottom));right:6px;width:84px;height:84px}
   #toast{bottom:calc(90px + env(safe-area-inset-bottom))}
-  .fpanel{left:8px;right:8px;width:auto;top:8px}
+  .fpanel{left:8px;right:8px;width:auto;top:8px;max-height:calc(100% - 96px - env(safe-area-inset-bottom))} /* clear of the bottom toolbar */
   .card{margin:0 16px 70px;padding:26px 20px}
   body:not(.has-model) #gizmo{display:none}
   .card p:nth-of-type(1){display:none}

@@ -204,8 +204,11 @@ const highlightMat = new THREE.MeshBasicMaterial({ color: 0x2f81f7, transparent:
 const airMat = new THREE.MeshLambertMaterial({ color: 0x1e9bff, emissive: 0x0a3d66, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
 function allModelMaterials() { return [...matCache.values(), hiddenLineMat, xrayMat, edgeMat, highlightMat, airMat]; }
 
+// The air preview shows X-ray temporarily without changing the saved display style.
+let displayOverride = null;
+const displayMode = () => displayOverride || settings.display;
 function updateDisplayMaterials() {
-  const mode = settings.display;
+  const mode = displayMode();
   const fg = cssVar('--fg') || '#222';
   const bg = cssVar('--vp-solid') || '#fff';
   hiddenLineMat.color.set(bg);
@@ -310,7 +313,7 @@ function rebuildEdges() {
   edgeLines = new THREE.LineSegments(g, edgeMat);
   edgeLines.matrixAutoUpdate = false;
   edgeLines.raycast = () => {};
-  edgeLines.visible = settings.display !== 'shaded';
+  edgeLines.visible = displayMode() !== 'shaded';
   modelRoot.add(edgeLines);
 }
 function rebuildHighlight() {
@@ -1012,7 +1015,6 @@ function setAirPanel(on) {
 }
 let airGrid = null;      // enclosed voxels from the last result, kept for the preview
 let airPreview = null;   // THREE.Mesh of the enclosed air
-let airPrevDisplay = null; // display style to restore when the preview is turned off
 let airBuildId = 0;
 async function showAirPreview(on) {
   if (!on) { clearAirPreview(); return; }
@@ -1023,7 +1025,7 @@ async function showAirPreview(on) {
   cancelHook = () => { cancelled = true; };
   try {
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-    const m = await airMesh(grid, () => cancelled);
+    const m = await airMesh(grid, () => cancelled, IS_ANDROID || mqMobile.matches ? 4e5 : 1.5e6); // phones: protect GPU memory
     if (!m || id !== airBuildId || grid !== airGrid) { const cb = $('#air-show'); if (cb && !airPreview) cb.checked = false; return; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
@@ -1036,7 +1038,7 @@ async function showAirPreview(on) {
     modelRoot.add(airPreview);
     airMat.clippingPlanes = sectionOn ? [clipPlane] : null;
     // see-through model so the air inside is visible
-    if (settings.display !== 'xray') { airPrevDisplay = settings.display; displaySel.value = 'xray'; displaySel.dispatchEvent(new Event('change')); }
+    if (displayMode() !== 'xray') { displayOverride = 'xray'; displaySel.value = 'xray'; updateDisplayMaterials(); }
     const note = $('#air-show-note');
     if (note) note.remove();
     const cbx = $('#air-show');
@@ -1050,8 +1052,7 @@ async function showAirPreview(on) {
 function clearAirPreview() {
   airBuildId++;
   if (airPreview) { modelRoot.remove(airPreview); airPreview.geometry.dispose(); airPreview = null; requestRender(); }
-  if (airPrevDisplay && settings.display === 'xray') { displaySel.value = airPrevDisplay; displaySel.dispatchEvent(new Event('change')); }
-  airPrevDisplay = null;
+  if (displayOverride) { displayOverride = null; displaySel.value = settings.display; updateDisplayMaterials(); }
   const cb = $('#air-show'); if (cb) cb.checked = false;
   const nt = $('#air-show-note'); if (nt) nt.remove();
 }
@@ -1074,7 +1075,7 @@ async function runAir() {
     const r = await enclosedAir(list, { res, seal, keepGrid: true }, (msg) => { $('#loading-sub').textContent = msg; }, () => cancelled);
     if (!r) { out.innerHTML = ''; return; }
     airKey = key;
-    airGrid = r.grid && r.air > 0 ? r.grid : null;
+    airGrid = r.grid && r.air > 0 && r.enclosedVoxels > 0 ? r.grid : null;
     const rows = [`<dt>Air inside</dt><dd><b>${fmtVol(r.air)}</b></dd>`, `<dt>Parts' volume</dt><dd>${fmtVol(props.vol)}</dd>`];
     if (r.sealed) rows.push(`<dt>Openings sealed</dt><dd>up to ${seal} mm</dd>`);
     rows.push(`<dt>Grid</dt><dd>${fmtLen(r.voxel)} mm${r.reduced ? ' (coarsened to fit memory)' : ''}</dd>`, `<dt>Time</dt><dd>${((performance.now() - t0) / 1000).toFixed(1)} s</dd>`);
@@ -1340,7 +1341,7 @@ $('#btn-proj').addEventListener('click', () => setProjection(settings.projection
 
 const displaySel = $('#display');
 displaySel.value = settings.display;
-displaySel.addEventListener('change', () => { settings.display = displaySel.value; saveSettings(); updateDisplayMaterials(); requestRender(); });
+displaySel.addEventListener('change', () => { settings.display = displaySel.value; displayOverride = null; saveSettings(); updateDisplayMaterials(); requestRender(); });
 
 // ---------------------------------------------------------------- screenshots
 const shotDlg = $('#shot-dlg');
@@ -1441,7 +1442,7 @@ async function captureImage(o) {
   // Save state
   const prev = { bg: scene.background, pr: renderer.getPixelRatio(), edge: edgeMat.color.clone(), hidden: hiddenLineMat.color.clone(), pts: ptsMat.size, hover: hoverPt.visible, edgesVis: edgeLines ? edgeLines.visible : false };
   scene.background = bgMode === 'transparent' ? null : new THREE.Color(bgColor);
-  if (bgMode === 'white') { hiddenLineMat.color.set('#ffffff'); if (settings.display !== 'shaded-edges') edgeMat.color.set('#1c2025'); }
+  if (bgMode === 'white') { hiddenLineMat.color.set('#ffffff'); if (displayMode() !== 'shaded-edges') edgeMat.color.set('#1c2025'); }
   hoverPt.visible = false;
   ptsMat.size = prev.pts * k;
   let fat = null;
@@ -1752,10 +1753,10 @@ window.addEventListener('keydown', (e) => {
     o: () => fileInput.click(), f: () => fitTo(computeBounds()), '0': () => setView('iso'), '1': () => setView('front'), '2': () => setView('back'),
     '3': () => setView('left'), '4': () => setView('right'), '5': () => setView('top'), '6': () => setView('bottom'),
     p: () => setProjection(settings.projection === 'ortho' ? 'persp' : 'ortho'), m: () => setMeasuring(!measuring), s: () => setSection(!sectionOn),
-    e: () => { const order = ['shaded-edges', 'shaded', 'hidden', 'xray', 'wire']; displaySel.value = order[(order.indexOf(settings.display) + 1) % order.length]; displaySel.dispatchEvent(new Event('change')); },
+    e: () => { const order = ['shaded-edges', 'shaded', 'hidden', 'xray', 'wire']; displaySel.value = order[(order.indexOf(displayMode()) + 1) % order.length]; displaySel.dispatchEvent(new Event('change')); },
     h: () => { const l = parts.filter((p) => selection.has(p.id)); if (l.length) setVisible(l, false); },
     H: () => setVisible(parts, true), i: isolate, t: () => $('#btn-theme').click(),
-    Escape: () => { if (airBusy && cancelHook) cancelHook(); else if (TAURI && hostFullscreen) setHostFullscreen(false); else if (!$('#air-panel').hidden) setAirPanel(false); else if (measuring && measureStart) cancelMeasureStart(); else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
+    Escape: () => { if (!$('#loading').hidden && cancelHook) cancelHook(); else if (TAURI && hostFullscreen) setHostFullscreen(false); else if (!$('#air-panel').hidden) setAirPanel(false); else if (measuring && measureStart) cancelMeasureStart(); else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
   };
   const fn = k === 'H' ? map.H : k === 'F' ? toggleFullscreen : (map[k] || map[k.toLowerCase()]);
   if (fn) { fn(); e.preventDefault(); }

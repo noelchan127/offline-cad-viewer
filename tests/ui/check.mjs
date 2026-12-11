@@ -150,7 +150,12 @@ for (const [w, h] of [[1920, 1080], [1400, 900], [1000, 760], [780, 700]]) {
       return v / 6000; });
     check(Math.abs(pv / airExact - 1) < 0.06, `air preview volume close to the measured air (${pv.toFixed(1)} vs ${airExact.toFixed(1)} cm³)`);
     check((await page.inputValue('#display')) === 'xray', 'air preview switches the model to X-ray');
+    check(await page.evaluate(() => JSON.parse(localStorage.getItem('ocv-settings') || '{}').display !== 'xray'), 'air preview does not save X-ray as the display style');
     await page.uncheck('#air-show');
+    // Escape while the preview is being built cancels the build (it used to hide the panel instead)
+    await page.evaluate(() => { window.__ocv.showAirPreview(true); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await page.waitForFunction(() => document.getElementById('loading').hidden, null, { timeout: 30000 });
+    check(!(await page.evaluate(() => window.__ocv.airPreview)) && await page.isVisible('#air-panel') && !(await page.isChecked('#air-show')), 'Escape cancels building the air preview and keeps the panel open');
     check(!(await page.evaluate(() => window.__ocv.airPreview)) && (await page.inputValue('#display')) === 'shaded-edges', 'turning the preview off removes it and restores the display style');
     await page.check('#air-show');
     await page.waitForFunction(() => window.__ocv.airPreview && document.getElementById('loading').hidden, null, { timeout: 60000 });
@@ -183,6 +188,12 @@ for (const name of ['Galaxy S9+', 'iPhone 13', 'Pixel 7']) {
   await page.evaluate(() => document.getElementById('btn-air').click());
   const pw = await page.evaluate(() => document.getElementById('air-panel').getBoundingClientRect().width / innerWidth);
   check(pw > 0.9, `${name}: Air inside panel spans the screen (${(pw * 100).toFixed(0)} %)`);
+  // with a long result (sealing warning + preview note) the panel must stay above the bottom toolbar and scroll
+  await page.fill('#air-seal', '5');
+  await page.evaluate(() => window.__ocv.runAir());
+  await page.waitForFunction(() => document.getElementById('air-result').textContent.length > 0 && document.getElementById('loading').hidden, null, { timeout: 120000 });
+  const fit = await page.evaluate(() => { const p = document.getElementById('air-panel').getBoundingClientRect(), t = document.getElementById('tools').getBoundingClientRect(); return p.bottom <= t.top + 1; });
+  check(fit, `${name}: Air inside panel stays above the bottom toolbar (scrolls when long)`);
   await page.evaluate(() => window.__ocvBack());
   check(await page.isHidden('#air-panel'), `${name}: Back closes the Air inside panel`);
   check(errors.length === 0, `${name}: no page errors ${JSON.stringify(errors)}`);
