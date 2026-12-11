@@ -159,11 +159,17 @@ async function enclosedAirImpl(list, opts, progress, cancelled) {
   const L = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
   // rays run along the longest axis (fewest rays); (ra, ua, va) is a cyclic permutation of (x, y, z)
   const ra = L[0] >= L[1] && L[0] >= L[2] ? 0 : L[1] >= L[2] ? 1 : 2, ua = (ra + 1) % 3, va = (ra + 2) % 3;
-  let h = Math.max(...L) / res;
-  const k = seal > 0 ? Math.ceil(seal / (2 * h) - 1e-9) : 0;
-  const pad = k + 2;
-  let nx = Math.ceil(L[ra] / h) + 2 * pad, nu = Math.ceil(L[ua] / h) + 2 * pad, nv = Math.ceil(L[va] / h) + 2 * pad;
-  if (nx * nu * nv > 80e6) throw new Error('Too much detail for this model size: choose a lower detail or a smaller sealing size.');
+  // Voxel budget keeps memory reasonable (several byte grids plus a flood-fill queue): boxy models at high
+  // detail get a coarser grid instead of failing. Only the inside/outside decision uses the grid.
+  const BUDGET = 20e6;
+  let h = Math.max(...L) / res, k, pad, nx, nu, nv, reduced = false;
+  for (;;) {
+    k = seal > 0 ? Math.ceil(seal / (2 * h) - 1e-9) : 0;
+    pad = k + 2;
+    nx = Math.ceil(L[ra] / h) + 2 * pad; nu = Math.ceil(L[ua] / h) + 2 * pad; nv = Math.ceil(L[va] / h) + 2 * pad;
+    if (nx * nu * nv <= BUDGET) break;
+    h *= Math.cbrt(nx * nu * nv / BUDGET) * 1.02; reduced = true;
+  }
   const o = [mn[0] - pad * h, mn[1] - pad * h, mn[2] - pad * h];
   // rays per voxel side: measured lengths along rays are exact, so the error comes from ray spacing
   // (faces parallel to the rays). Aim for about rayTarget rays in total.
@@ -296,5 +302,5 @@ async function enclosedAirImpl(list, opts, progress, cancelled) {
     addGap(col, prev, tMax);
   }
   const cell = hs * hs;
-  return { air: air * cell, material: material * cell, voxel: h, sealed: k > 0 ? 2 * k * h : 0, enclosedVoxels, rays: NU * NV };
+  return { air: air * cell, material: material * cell, voxel: h, reduced, sealed: k > 0 ? 2 * k * h : 0, enclosedVoxels, rays: NU * NV };
 }

@@ -1011,7 +1011,7 @@ async function runAir() {
     if (!r) { out.innerHTML = ''; return; }
     const rows = [`<dt>Air inside</dt><dd><b>${fmtVol(r.air)}</b></dd>`, `<dt>Parts' volume</dt><dd>${fmtVol(props.vol)}</dd>`];
     if (r.sealed) rows.push(`<dt>Openings sealed</dt><dd>up to ${seal} mm</dd>`);
-    rows.push(`<dt>Grid</dt><dd>${fmtLen(r.voxel)} mm</dd>`, `<dt>Time</dt><dd>${((performance.now() - t0) / 1000).toFixed(1)} s</dd>`);
+    rows.push(`<dt>Grid</dt><dd>${fmtLen(r.voxel)} mm${r.reduced ? ' (coarsened to fit memory)' : ''}</dd>`, `<dt>Time</dt><dd>${((performance.now() - t0) / 1000).toFixed(1)} s</dd>`);
     let html = `<dl>${rows.join('')}</dl>`;
     if (r.air < props.vol * 1e-6 + 1e-9) {
       html += `<p class="warn">No closed space found inside ${what}. The inside probably connects to the outside through an opening (a cable entry, vent or gap). Select the parts that close it as well, or seal openings up to a larger size.</p>`;
