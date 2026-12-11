@@ -21,3 +21,6 @@ The Windows app is not code-signed, so Windows may show "Windows protected your 
 - About section: new link to all my apps at [noelchan127.github.io](https://noelchan127.github.io/)
 - **Volume and mass.** Properties now shows volume, surface area, mass and centre of mass for the selected parts (or the whole model). Pick a material from the list or enter your own density. Parts that are not closed solids are flagged, because their volume can't be trusted.
 - **Air inside.** New "Air inside…" button under Properties: works out the free volume enclosed by the selected parts, such as an enclosure with its lid and the components inside it, minus the parts themselves. Openings up to a chosen size (cable entries, vents, small gaps) can be treated as closed. Tick **Show the air in 3D** to see the space that was counted, in blue inside the see-through model (it also works with the section view).
+
+### For the next release
+- Release workflow: more reliable web-version update on GitHub Pages.

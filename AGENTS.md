@@ -38,8 +38,9 @@ Read this first, whichever AI tool you are (Claude, Codex, Gemini, etc.). `CLAUD
 - Run the **Build** workflow by hand with `release` ticked and `version` matching `package.json`, e.g. `gh api -X POST repos/noelchan127/offline-cad-viewer/actions/workflows/build.yml/dispatches -f ref=main -f inputs[release]=true -f inputs[version]=1.0.0`. Ordinary pushes never release.
 - The workflow creates the tag and the release (HTML, Windows setup + portable, APK, AAB) and, when the repo is public, deploys the web version to GitHub Pages.
 - Agent sessions can't push tags or use the releases API; the workflow does both.
+- If only the Pages job fails, re-run failed jobs on the same run (`gh api -X POST repos/noelchan127/offline-cad-viewer/actions/runs/<id>/rerun-failed-jobs`); the release itself is already published.
 - Check the run succeeded and the release has all editions, then tell the owner.
-- After a release, `.github/release-notes.md` keeps the general description and download table; add a short "Changes" list there for the next version.
+- After a release, `.github/release-notes.md` keeps the general description and download table; add a short "Changes" list there for the next version (heading `### For the next release`, renamed to `### Changes in v<version>` when releasing).
 
 ## Gotchas
 - Use `gh api` (REST) rather than GraphQL `gh` commands, which may be blocked in agent sessions.

@@ -312,8 +312,14 @@ jobs:
         with:
           name: web-pages
           path: site
+      # A name per attempt, so re-running this job never finds two copies; and a short pause, because the
+      # artifact list can lag just after the upload ("No artifacts named github-pages were found").
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          name: github-pages-${{ github.run_attempt }}
+      - run: sleep 15
       - id: deploy
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
