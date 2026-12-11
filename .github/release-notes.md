@@ -16,3 +16,6 @@ Offline CAD Viewer is a fast viewer for 3D CAD files. It runs entirely on your o
 | `…android-play.aab` | Android App Bundle for Google Play. Not installable directly. |
 
 The Windows app is not code-signed, so Windows may show "Windows protected your PC" the first time: choose **More info → Run anyway**.
+
+### For the next release
+- About section: new link to all my apps at [noelchan127.github.io](https://noelchan127.github.io/)
