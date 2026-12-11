@@ -18,13 +18,14 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { combinedProps, enclosedAir } from './massprops.js';
 
 const APP_VERSION = __APP_VERSION__;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = { haptics: true, theme: 'system', up: 'z', quality: 'normal', fileColors: true, display: 'shaded-edges', projection: 'persp', sidebar: true, modelColor: '#b4bac2',
+const DEFAULTS = { haptics: true, theme: 'system', up: 'z', quality: 'normal', fileColors: true, display: 'shaded-edges', projection: 'persp', sidebar: true, modelColor: '#b4bac2', material: 'al-cast', customDensity: 2.7,
   shot: { scale: 2, format: 'png', quality: 0.92, bg: 'theme', measures: true } };
 const settings = Object.assign({}, DEFAULTS);
 try { Object.assign(settings, JSON.parse(localStorage.getItem('ocv-settings') || '{}')); } catch (e) { /* storage unavailable */ }
@@ -743,6 +744,7 @@ function setModel(newParts, fileNodes, ms, tessMs, keepView) {
   parts = newParts;
   selection.clear();
   clearMeasurements();
+  propsRequested = false; setAirPanel(false); $('#air-result').innerHTML = '';
   treeRoot = { name: 'root', children: fileNodes, parts: [] };
   loadedFiles = fileNodes.map((n) => n.file);
   sceneBox = computeBounds(parts);
@@ -885,12 +887,45 @@ function zoomSelection() {
 
 // ---------------------------------------------------------------- info panel
 function fmtLen(v) { const a = Math.abs(v); return a >= 1000 ? v.toFixed(1) : a >= 10 ? v.toFixed(2) : v.toFixed(3); }
+// Typical densities in g/cm³ (real alloys and grades vary by a few percent).
+const MATERIALS = [
+  ['al-cast', 'Cast aluminium LM6', 2.65], ['al-6061', 'Aluminium 6061', 2.70],
+  ['steel', 'Carbon steel', 7.85], ['ss', 'Stainless 304/316', 8.00], ['brass', 'Brass', 8.50], ['copper', 'Copper', 8.96],
+  ['glass', 'Glass, toughened', 2.50], ['boro', 'Glass, borosilicate', 2.23], ['pc', 'Polycarbonate', 1.20],
+  ['pa66gf', 'Nylon PA66 GF30', 1.36], ['silicone', 'Silicone rubber', 1.15], ['water', 'Water', 1.00], ['custom', 'Custom density…', null],
+];
+function density() {
+  const m = MATERIALS.find((x) => x[0] === settings.material) || MATERIALS[0];
+  const d = m[2] == null ? Number(settings.customDensity) : m[2];
+  return d > 0 && isFinite(d) ? d : null;
+}
+function fmtSig(v, unit) { const a = Math.abs(v); const d = a >= 1000 ? 0 : a >= 100 ? 1 : a >= 10 ? 2 : 3; return v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) + ' ' + unit; }
+// Model units are millimetres (STEP is converted to mm; mesh formats are assumed to be mm).
+function fmtVol(mm3) { return mm3 >= 1e6 ? fmtSig(mm3 / 1e6, 'L') + ' <span class="muted">(' + fmtSig(mm3 / 1000, 'cm³') + ')</span>' : fmtSig(mm3 / 1000, 'cm³'); }
+function fmtMass(g) { return g >= 1000 ? fmtSig(g / 1000, 'kg') : fmtSig(g, 'g'); }
+const BIG_PROPS = 400000; // triangles; above this the calculation waits for a click
+let propsRequested = false;
+function massRows(list, add) {
+  const tris = list.reduce((a, p) => a + (p.mp ? 0 : p.tris), 0);
+  if (tris > BIG_PROPS && !propsRequested) { add('Volume', '<button class="tb" id="props-calc" style="height:24px;border-color:var(--border)">Calculate</button>'); return ''; }
+  const r = combinedProps(list);
+  const d = density();
+  add('Volume', fmtVol(r.vol));
+  add('Surface area', fmtSig(r.area / 100, 'cm²'));
+  if (d) add('Mass', fmtMass(r.vol / 1000 * d));
+  if (r.com) add('Centre of mass', r.com.map(fmtLen).join(', '));
+  let extra = '';
+  if (r.openEdges) extra += `<div class="warn">⚠ ${r.openParts === 1 && list.length === 1 ? 'This part is' : r.openParts + ' of these parts are'} not a closed solid (${r.openEdges.toLocaleString()} open edges), so volume and mass are not reliable.</div>`;
+  if (list.length > 1) extra += '<div class="note">Parts are added up as they are; overlapping parts are counted twice.</div>';
+  return extra;
+}
 function updateInfo() {
   const el = $('#info');
   if (!parts.length) { el.innerHTML = '<p class="muted">No model loaded.</p>'; return; }
   const selList = parts.filter((p) => selection.has(p.id));
   const rows = [];
   const add = (k, v) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
+  let extra = '';
   if (selList.length) {
     const b = computeBounds(selList);
     const s = b.getSize(new THREE.Vector3());
@@ -898,6 +933,7 @@ function updateInfo() {
     add('Triangles', selList.reduce((a, p) => a + p.tris, 0).toLocaleString());
     add('Size X', fmtLen(s.x)); add('Size Y', fmtLen(s.y)); add('Size Z', fmtLen(s.z));
     add('Centre', [b.min.x + s.x / 2, b.min.y + s.y / 2, b.min.z + s.z / 2].map(fmtLen).join(', '));
+    extra = massRows(selList, add);
   } else {
     const f = loadedFiles;
     const s = sceneBox.getSize(new THREE.Vector3());
@@ -908,10 +944,94 @@ function updateInfo() {
     add('Triangles', modelInfo.tris.toLocaleString());
     add('Size X', fmtLen(s.x)); add('Size Y', fmtLen(s.y)); add('Size Z', fmtLen(s.z));
     add('Load time', (modelInfo.ms / 1000).toFixed(2) + ' s');
+    const vis = parts.filter((p) => p.visible);
+    if (vis.length) {
+      extra = massRows(vis, add);
+      if (vis.length < parts.length) extra += '<div class="note">Volume and mass are for the visible parts only.</div>';
+    }
   }
   add('Units', modelInfo.units);
-  el.innerHTML = `<dl>${rows.join('')}</dl>`;
+  el.innerHTML = `<dl>${rows.join('')}${extra}</dl>`;
+  const pc = $('#props-calc');
+  if (pc) pc.addEventListener('click', () => { pc.disabled = true; pc.textContent = 'Working…'; setTimeout(() => { propsRequested = true; updateInfo(); }, 30); });
+  updateAirScope();
 }
+// material picker
+(() => {
+  const sel = $('#mat-sel');
+  for (const [id, name, d] of MATERIALS) { const o = document.createElement('option'); o.value = id; o.textContent = name; sel.appendChild(o); }
+  if (!MATERIALS.some((m) => m[0] === settings.material)) settings.material = DEFAULTS.material;
+  sel.value = settings.material;
+  const inp = $('#mat-density');
+  const sync = () => {
+    const m = MATERIALS.find((x) => x[0] === settings.material);
+    inp.disabled = m[2] != null;
+    inp.value = m[2] != null ? m[2].toFixed(2) : settings.customDensity;
+  };
+  sync();
+  sel.addEventListener('change', () => { settings.material = sel.value; saveSettings(); sync(); if (parts.length) updateInfo(); });
+  $('#mat-density').addEventListener('input', (e) => { const v = parseFloat(e.target.value); if (v > 0) { settings.customDensity = v; saveSettings(); if (parts.length) updateInfo(); } });
+})();
+
+// ---------------------------------------------------------------- air inside (free volume)
+function airParts() {
+  const sel = parts.filter((p) => selection.has(p.id));
+  return sel.length ? { list: sel, what: sel.length === 1 ? 'the selected part' : `the ${sel.length} selected parts` } : { list: parts.filter((p) => p.visible), what: parts.some((p) => !p.visible) ? 'all visible parts' : 'the whole model' };
+}
+let airBusy = false;
+function updateAirScope() {
+  if ($('#air-panel').hidden || airBusy) return;
+  const { what } = airParts();
+  const scope = `Space enclosed by ${what}, minus the parts themselves. Select the enclosure parts and everything inside them, or nothing for the whole model.`;
+  if ($('#air-scope').textContent !== scope) { $('#air-scope').textContent = scope; $('#air-result').innerHTML = ''; }
+}
+function setAirPanel(on) {
+  $('#air-panel').hidden = !(on && parts.length);
+  if (on && parts.length) {
+    if (measuring) setMeasuring(false);
+    if (sectionOn) setSection(false);
+    if (mqMobile.matches) { document.body.classList.remove('drawer-open'); applySidebar(); }
+    $('#air-scope').textContent = ''; updateAirScope();
+  }
+}
+async function runAir() {
+  const { list, what } = airParts();
+  if (!list.length || airBusy) return;
+  const seal = Math.max(0, parseFloat($('#air-seal').value) || 0);
+  const res = Number($('#air-res').value) || 300;
+  const out = $('#air-result');
+  let cancelled = false;
+  airBusy = true;
+  showLoading('Working out the air inside…', '');
+  cancelHook = () => { cancelled = true; };
+  const t0 = performance.now();
+  try {
+    const props = combinedProps(list);
+    const r = await enclosedAir(list, { res, seal }, (msg) => { $('#loading-sub').textContent = msg; }, () => cancelled);
+    if (!r) { out.innerHTML = ''; return; }
+    const rows = [`<dt>Air inside</dt><dd><b>${fmtVol(r.air)}</b></dd>`, `<dt>Parts' volume</dt><dd>${fmtVol(props.vol)}</dd>`];
+    if (r.sealed) rows.push(`<dt>Openings sealed</dt><dd>up to ${seal} mm</dd>`);
+    rows.push(`<dt>Grid</dt><dd>${fmtLen(r.voxel)} mm</dd>`, `<dt>Time</dt><dd>${((performance.now() - t0) / 1000).toFixed(1)} s</dd>`);
+    let html = `<dl>${rows.join('')}</dl>`;
+    if (r.air < props.vol * 1e-6 + 1e-9) {
+      html += `<p class="warn">No closed space found inside ${what}. The inside probably connects to the outside through an opening (a cable entry, vent or gap). Select the parts that close it as well, or seal openings up to a larger size.</p>`;
+    } else {
+      html += `<p>Measured from the displayed mesh. Gaps narrower than about ${fmtLen(r.voxel)} mm count as closed${r.sealed ? '; air in sealed openings counts as inside' : ''}.</p>`;
+    }
+    if (props.openEdges) html += `<p class="warn">⚠ ${props.openParts} part${props.openParts > 1 ? 's are' : ' is'} not a closed solid, so this result is not reliable.</p>`;
+    out.innerHTML = html;
+  } catch (e) {
+    out.innerHTML = `<p class="warn">${esc(e && e.message ? e.message : String(e))}</p>`;
+  } finally {
+    airBusy = false;
+    hideLoading();
+  }
+}
+$('#btn-air').addEventListener('click', () => setAirPanel($('#air-panel').hidden));
+$('#air-close').addEventListener('click', () => setAirPanel(false));
+$('#air-run').addEventListener('click', runAir);
+$('#air-seal').addEventListener('keydown', (e) => { if (e.key === 'Enter') runAir(); });
+
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 // ---------------------------------------------------------------- picking
@@ -1073,6 +1193,7 @@ function clearMeasurements() {
 }
 function setMeasuring(on) {
   measuring = on && parts.length > 0;
+  if (measuring) $('#air-panel').hidden = true;
   $('#btn-measure').setAttribute('aria-pressed', String(measuring));
   $('#measure-panel').hidden = !measuring;
   canvas.classList.toggle('crosshair', measuring);
@@ -1103,6 +1224,7 @@ function applySection() {
 }
 function setSection(on) {
   sectionOn = on && parts.length > 0;
+  if (sectionOn) $('#air-panel').hidden = true;
   $('#btn-section').setAttribute('aria-pressed', String(sectionOn));
   $('#section-panel').hidden = !sectionOn;
   applySection();
@@ -1562,7 +1684,7 @@ window.addEventListener('keydown', (e) => {
     e: () => { const order = ['shaded-edges', 'shaded', 'hidden', 'xray', 'wire']; displaySel.value = order[(order.indexOf(settings.display) + 1) % order.length]; displaySel.dispatchEvent(new Event('change')); },
     h: () => { const l = parts.filter((p) => selection.has(p.id)); if (l.length) setVisible(l, false); },
     H: () => setVisible(parts, true), i: isolate, t: () => $('#btn-theme').click(),
-    Escape: () => { if (TAURI && hostFullscreen) setHostFullscreen(false); else if (measuring && measureStart) cancelMeasureStart(); else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
+    Escape: () => { if (TAURI && hostFullscreen) setHostFullscreen(false); else if (!$('#air-panel').hidden) setAirPanel(false); else if (measuring && measureStart) cancelMeasureStart(); else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
   };
   const fn = k === 'H' ? map.H : k === 'F' ? toggleFullscreen : (map[k] || map[k.toLowerCase()]);
   if (fn) { fn(); e.preventDefault(); }
@@ -1603,4 +1725,4 @@ setStatus('Ready — open or drop a file');
 const warm = () => { getOcct().then(() => setStatus(parts.length ? $('#status-msg').textContent : 'Ready — STEP engine loaded')).catch(() => {}); };
 if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 2500 }); else setTimeout(warm, 1200);
 // Test hook (used by the automated tests only).
-window.__ocv = { pick, captureImage, get loadCount() { return loadCount; }, loadSources, get parts() { return parts; }, setView, setSection, setMeasuring, get selection() { return selection; }, selectParts };
+window.__ocv = { runAir, combinedProps: (l) => combinedProps(l || parts),pick, captureImage, get loadCount() { return loadCount; }, loadSources, get parts() { return parts; }, setView, setSection, setMeasuring, get selection() { return selection; }, selectParts };

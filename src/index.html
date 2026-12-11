@@ -78,7 +78,7 @@ kbd{font:11px var(--mono);color:var(--muted);border:1px solid var(--border);bord
 .tn.open>.tk{display:block}
 .tr.hidden-part .nm{opacity:.45}
 .tr.partial .eye{opacity:.7}
-#info-wrap{border-top:1px solid var(--border);max-height:45%;overflow:auto;flex:none}
+#info-wrap{border-top:1px solid var(--border);max-height:55%;overflow:auto;flex:none}
 #info{padding:0 12px 12px}
 dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
 dt{color:var(--muted)}
@@ -116,6 +116,21 @@ body.dragging #viewport::after{content:"Drop to open";position:absolute;inset:12
 .fpanel dl{margin-bottom:8px}
 .fpanel .tb{height:28px;border-color:var(--border);width:100%;justify-content:center}
 #sec-val{font:12px var(--mono);color:var(--muted)}
+#mass-opts{padding:2px 4px 12px}
+#mass-opts .field{padding:4px 8px}
+#mass-opts .field>select{flex:1;min-width:0;max-width:170px}
+#mass-opts input:disabled{opacity:.75;border-color:transparent;background:none}
+#mass-opts input,.fpanel input[type=number]{width:72px;background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:3px 6px;text-align:right}
+#mass-opts .tb{height:28px;border-color:var(--border);margin:6px 8px 0;width:calc(100% - 16px);justify-content:center}
+body:not(.has-model) #mass-opts{display:none}
+#info .warn{grid-column:1/-1;color:#c2410c;font-size:12px;margin-top:4px}
+[data-theme=dark] #info .warn,[data-theme=dark] #air-result .warn{color:#fb923c}
+#info .note{grid-column:1/-1;color:var(--muted);font-size:11.5px;margin-top:4px}
+#air-panel{width:270px}
+#air-panel .field{padding:4px 0}
+#air-result{margin-top:10px}
+#air-result p{margin:6px 0 0}
+#air-result .warn{color:#c2410c}
 #loading{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 65%,transparent)}
 #loading[hidden]{display:none}
 .lbox{min-width:280px;max-width:420px;text-align:center;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:22px 26px}
@@ -225,6 +240,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
   <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.8 20.5 7.4v9.2L12 21.2 3.5 16.6V7.4z"/><path d="M3.5 7.4 12 12l8.5-4.6M12 12v9.2"/></symbol>
   <symbol id="i-proj" viewBox="0 0 24 24"><path d="M3 6l6 2v8l-6 2zM9 8l12-3v14l-12-3"/></symbol>
   <symbol id="i-section" viewBox="0 0 24 24"><path d="M12 2.8 20.5 7.4v9.2L12 21.2 3.5 16.6V7.4z" opacity=".45"/><path d="M2 13.5 12 9l10 4.5" stroke-width="2.2"/></symbol>
+  <symbol id="i-air" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z"/><path d="M9 11.5h.01M12 10h.01M15 11.5h.01M10.5 14.5h.01M13.5 14.5h.01" stroke-width="2.4"/></symbol>
   <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l1.5 1.5M13 6.5l2 2M5.5 15l1 1M8.5 12l1 1"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
@@ -316,7 +332,13 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
     </span>
   </div>
   <div id="tree" role="tree"></div>
-  <div id="info-wrap"><div class="ph">Properties</div><div id="info"></div></div>
+  <div id="info-wrap"><div class="ph">Properties</div><div id="info"></div>
+    <div id="mass-opts" class="needs-model">
+      <label class="field" title="Used to work out mass from volume. Values are typical densities; choose Custom to enter your own.">Material <select id="mat-sel"></select></label>
+      <label class="field" id="mat-custom-row">Density <span><input type="number" id="mat-density" min="0.001" step="0.01" inputmode="decimal"> g/cm³</span></label>
+      <button class="tb" id="btn-air" title="Free volume enclosed by the selected parts (or the whole model), minus the parts themselves"><svg><use href="#i-air"/></svg>Air inside…</button>
+    </div>
+  </div>
 </aside>
 
 <main id="viewport">
@@ -344,6 +366,14 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
     <p id="measure-hint">Click two points to measure. Points snap to nearby vertices (green).</p>
     <div id="measure-result"></div>
     <button class="tb" id="measure-clear">Clear measurements</button>
+  </section>
+  <section class="fpanel" id="air-panel" hidden>
+    <header><svg><use href="#i-air"/></svg>Air inside<button class="ib" id="air-close" title="Close"><svg><use href="#i-x"/></svg></button></header>
+    <p id="air-scope"></p>
+    <label class="field" title="How finely the space is divided up to decide what is inside and what is outside. Volumes are measured more finely than this.">Detail <select id="air-res"><option value="150">Fast</option><option value="300" selected>Normal</option><option value="450">Fine</option></select></label>
+    <label class="field" title="Openings up to this width (cable entries, vent holes, small gaps) are treated as closed. 0 = only a fully closed space counts.">Seal openings up to <span><input type="number" id="air-seal" min="0" step="0.5" value="0" inputmode="decimal"> mm</span></label>
+    <button class="tb" id="air-run">Calculate</button>
+    <div id="air-result"></div>
   </section>
   <div id="loading" hidden><div class="lbox"><div class="spin"></div><div id="loading-text"></div><div id="loading-sub"></div><button class="tb" id="btn-cancel">Cancel</button></div></div>
   <div id="toast" role="status"></div>

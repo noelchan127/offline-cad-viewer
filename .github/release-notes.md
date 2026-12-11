@@ -2,7 +2,7 @@ Offline CAD Viewer is a fast viewer for 3D CAD files. It runs entirely on your o
 
 **Opens:** STEP / STP, IGES / IGS, BREP, STL, OBJ, PLY and 3MF.
 
-**Features:** model tree with show / hide / isolate, part sizes, standard views, perspective and orthographic, five display styles, section view, point-to-point measuring, model and per-part colours, high-resolution screenshots (PNG, JPEG, WebP), full screen, light and dark mode, touch controls.
+**Features:** model tree with show / hide / isolate, part sizes, standard views, perspective and orthographic, five display styles, section view, point-to-point measuring, volume / mass / centre of mass, enclosed air volume, model and per-part colours, high-resolution screenshots (PNG, JPEG, WebP), full screen, light and dark mode, touch controls.
 
 ### Downloads
 
@@ -19,3 +19,5 @@ The Windows app is not code-signed, so Windows may show "Windows protected your 
 
 ### For the next release
 - About section: new link to all my apps at [noelchan127.github.io](https://noelchan127.github.io/)
+- **Volume and mass.** Properties now shows volume, surface area, mass and centre of mass for the selected parts (or the whole model). Pick a material from the list or enter your own density. Parts that are not closed solids are flagged, because their volume can't be trusted.
+- **Air inside.** New "Air inside…" button under Properties: works out the free volume enclosed by the selected parts, such as an enclosure with its lid and the components inside it, minus the parts themselves. Openings up to a chosen size (cable entries, vents, small gaps) can be treated as closed.

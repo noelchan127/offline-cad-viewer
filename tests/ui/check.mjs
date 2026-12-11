@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 const [chromePath, html, stepFile, stlFile] = process.argv.slice(2);
+const ENCLOSURE = new URL('./fixtures/enclosure-test.step', import.meta.url).pathname;
 const url = 'file://' + path.resolve(html);
 const failures = [];
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) failures.push(msg); };
@@ -90,6 +91,21 @@ for (const [w, h] of [[1920, 1080], [1400, 900], [1000, 760], [780, 700]]) {
     await page.waitForFunction((k) => window.__ocv.loadCount > k && document.getElementById('loading').hidden, n, { timeout: 60000 });
     check((await page.evaluate(() => window.__ocv.parts.length)) === 1 && (await page.innerText('#toast')).includes('ocv-empty.stl'),
       'a bad file among several is skipped and reported');
+    // Volume, mass and enclosed air on a test enclosure with known answers (exact values from Open CASCADE):
+    // body 120x80x50 with 3 mm walls + 5 mm lid, a 20x20x10 block and a D16x30 cylinder inside.
+    await load(page, ENCLOSURE);
+    const props = await page.evaluate(() => window.__ocv.combinedProps());
+    const partsVol = (120 * 80 * 50 - 114 * 74 * 47) + 120 * 80 * 5 + 20 * 20 * 10 + Math.PI * 64 * 30;
+    check(Math.abs(props.vol / partsVol - 1) < 0.003 && props.openEdges === 0, `model volume within 0.3 % of exact (${props.vol.toFixed(0)} vs ${partsVol.toFixed(0)} mm³), all parts closed`);
+    const info = await page.innerText('#info');
+    check(/Volume/.test(info) && /Mass/.test(info) && /Centre of mass/.test(info), 'Properties shows volume, mass and centre of mass');
+    await page.click('#btn-air');
+    await page.click('#air-run');
+    await page.waitForFunction(() => document.getElementById('air-result').textContent.length > 0, null, { timeout: 120000 });
+    const airTxt = await page.innerText('#air-result');
+    const air = parseFloat((airTxt.match(/Air inside\s+([\d.,]+)\s*cm³/) || [])[1]?.replace(/,/g, '') || 'NaN');
+    const airExact = (114 * 74 * 47 - 20 * 20 * 10 - Math.PI * 64 * 30) / 1000;
+    check(Math.abs(air / airExact - 1) < 0.002, `air inside within 0.2 % of exact (${air} vs ${airExact.toFixed(2)} cm³)`);
   }
   check(errors.length === 0, `${w}px: no page errors ${JSON.stringify(errors)}`);
   check(net.length === 0, `${w}px: no network requests ${JSON.stringify(net)}`);
