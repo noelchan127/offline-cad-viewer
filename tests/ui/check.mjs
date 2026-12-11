@@ -38,6 +38,15 @@ const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (
   // boxy model at Fine detail used to fail with "too much detail"
   let fineOk = true; try { await enclosedAir([box(0, 0, 0, 100, 100, 100)], { res: 450 }); } catch (e) { fineOk = false; }
   check(fineOk, 'air: Fine detail on a cube-shaped model works (grid coarsens to fit memory)');
+  // 3D air preview: surface must be closed and outward (its volume equals the voxels'), also when simplified
+  const { airMesh } = await import(new URL('../../src/massprops.js', import.meta.url));
+  const g = { inside: new Uint8Array(27), nx: 3, nu: 3, nv: 3, o: [0, 0, 0], h: 2, ra: 1, ua: 2, va: 0 }; g.inside[13] = 1;
+  const mv = (pos) => { let v = 0; for (let i = 0; i < pos.length; i += 9) v += pos[i] * (pos[i + 4] * pos[i + 8] - pos[i + 5] * pos[i + 7]) - pos[i + 1] * (pos[i + 3] * pos[i + 8] - pos[i + 5] * pos[i + 6]) + pos[i + 2] * (pos[i + 3] * pos[i + 7] - pos[i + 4] * pos[i + 6]); return v / 6; };
+  const cm = await airMesh(g);
+  check(cm.quads === 6 && Math.abs(mv(cm.pos) - 8) < 1e-6, `air preview: one voxel gives a closed outward cube (${cm.quads} faces, volume ${mv(cm.pos).toFixed(3)})`);
+  const sheetAir = await enclosedAir(sheet, { res: 150, keepGrid: true });
+  const sm = await airMesh(sheetAir.grid, () => false, 50);
+  check(sm.simplified > 0 && sm.quads <= 50 && mv(sm.pos) > 0, `air preview: big previews are simplified to the face limit (${sm.quads} faces after ${sm.simplified} halvings)`);
 }
 
 const browser = await chromium.launch({ executablePath: chromePath, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -133,10 +142,23 @@ for (const [w, h] of [[1920, 1080], [1400, 900], [1000, 760], [780, 700]]) {
     const air = parseFloat((airTxt.match(/Air inside\s+([\d.,]+)\s*cm³/) || [])[1]?.replace(/,/g, '') || 'NaN');
     const airExact = (114 * 74 * 47 - 20 * 20 * 10 - Math.PI * 64 * 30) / 1000;
     check(Math.abs(air / airExact - 1) < 0.002, `air inside within 0.2 % of exact (${air} vs ${airExact.toFixed(2)} cm³)`);
+    // 3D preview: built, close to the measured air, model switched to X-ray and restored afterwards
+    await page.check('#air-show');
+    await page.waitForFunction(() => window.__ocv.airPreview && document.getElementById('loading').hidden, null, { timeout: 60000 });
+    const pv = await page.evaluate(() => { const p = window.__ocv.airPreview.geometry.getAttribute('position').array; let v = 0;
+      for (let i = 0; i < p.length; i += 9) v += p[i] * (p[i + 4] * p[i + 8] - p[i + 5] * p[i + 7]) - p[i + 1] * (p[i + 3] * p[i + 8] - p[i + 5] * p[i + 6]) + p[i + 2] * (p[i + 3] * p[i + 7] - p[i + 4] * p[i + 6]);
+      return v / 6000; });
+    check(Math.abs(pv / airExact - 1) < 0.06, `air preview volume close to the measured air (${pv.toFixed(1)} vs ${airExact.toFixed(1)} cm³)`);
+    check((await page.inputValue('#display')) === 'xray', 'air preview switches the model to X-ray');
+    await page.uncheck('#air-show');
+    check(!(await page.evaluate(() => window.__ocv.airPreview)) && (await page.inputValue('#display')) === 'shaded-edges', 'turning the preview off removes it and restores the display style');
+    await page.check('#air-show');
+    await page.waitForFunction(() => window.__ocv.airPreview && document.getElementById('loading').hidden, null, { timeout: 60000 });
     // switching to other parts must clear the previous result (it used to stay when the wording matched)
     await page.evaluate(() => window.__ocv.selectParts([window.__ocv.parts[2]], false));
     await page.evaluate(() => window.__ocv.selectParts([window.__ocv.parts[3]], false));
     check((await page.innerText('#air-result')).trim() === '', 'air result clears when the selection changes to other parts');
+    check(!(await page.evaluate(() => window.__ocv.airPreview)) && (await page.inputValue('#display')) === 'shaded-edges', 'air preview is removed with the result');
     await page.evaluate(() => window.__ocv.selectParts([], false));
     // Escape closes the panel
     await page.keyboard.press('Escape');

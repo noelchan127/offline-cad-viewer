@@ -369,5 +369,109 @@ async function enclosedAirImpl(list, opts, progress, cancelled) {
     }
   }
   const cell = hs * hs;
-  return { air: air * cell, material: material * cell, voxel: h, reduced, sealed: k > 0 ? 2 * k * h : 0, enclosedVoxels, rays: NR };
+  let grid = null;
+  if (opts.keepGrid) { // enclosed voxels, for the 3D preview (one byte per voxel)
+    const inside = new Uint8Array(solid.length);
+    for (let v = 0; v < inside.length; v++) inside[v] = !solid[v] && !outside[v] ? 1 : 0;
+    grid = { inside, nx, nu, nv, o, h, ra, ua, va };
+  }
+  return { air: air * cell, material: material * cell, voxel: h, reduced, sealed: k > 0 ? 2 * k * h : 0, enclosedVoxels, rays: NR, grid };
+}
+
+// ------------------------------------------------------------------ 3D preview of the enclosed air
+// Halves the grid resolution (a coarse voxel is enclosed if any of its 8 fine voxels is).
+function halveGrid(g) {
+  const nx = Math.ceil(g.nx / 2), nu = Math.ceil(g.nu / 2), nv = Math.ceil(g.nv / 2), out = new Uint8Array(nx * nu * nv);
+  for (let v = 0; v < g.nv; v++) for (let u = 0; u < g.nu; u++) {
+    const row = g.nx * (u + g.nu * v), orow = nx * ((u >> 1) + nu * (v >> 1));
+    for (let x = 0; x < g.nx; x++) if (g.inside[row + x]) out[orow + (x >> 1)] = 1;
+  }
+  return { inside: out, nx, nu, nv, o: g.o, h: g.h * 2, ra: g.ra, ua: g.ua, va: g.va };
+}
+
+/*
+ * Surface of the enclosed-air voxels as triangles (positions and normals in model coordinates).
+ * Faces between an enclosed voxel and a non-enclosed one are merged into strips along runs, which keeps
+ * flat walls cheap. If the result would still exceed maxQuads, the grid is halved and meshed again.
+ * Returns { pos, nrm, quads, simplified } or null when cancelled.
+ */
+export async function airMesh(grid, cancelled = () => false, maxQuads = 1.5e6) {
+  const y = new Yielder(cancelled);
+  try {
+    let g = grid, simplified = 0;
+    for (;;) {
+      const n = await meshPass(g, null, y);
+      if (n <= maxQuads || g.nx * g.nu * g.nv < 8) {
+        const pos = new Float32Array(n * 18), nrm = new Float32Array(n * 18);
+        await meshPass(g, { pos, nrm }, y);
+        return { pos, nrm, quads: n, simplified };
+      }
+      g = halveGrid(g); simplified++;
+    }
+  } catch (e) { if (e && e.message === 'cancelled') return null; throw e; }
+}
+// One pass over the grid: counts quads (out = null) or writes them.
+async function meshPass(g, out, y) {
+  const { inside: I, nx, nu, nv, o, h, ra, ua, va } = g;
+  const at = (x, u, v) => (x < 0 || u < 0 || v < 0 || x >= nx || u >= nu || v >= nv ? 0 : I[x + nx * (u + nu * v)]);
+  // rows (fixed u, v) that hold any enclosed voxel: everything else is skipped quickly
+  const rowAny = new Uint8Array(nu * nv);
+  for (let r = 0; r < nu * nv; r++) { const b = r * nx; for (let x = 0; x < nx; x++) if (I[b + x]) { rowAny[r] = 1; break; } }
+  const row = (u, v) => (u < 0 || v < 0 || u >= nu || v >= nv ? 0 : rowAny[u + nu * v]);
+  let q = 0;
+  const W = [0, 0, 0], N = [0, 0, 0];
+  const put = (k, gx, gu, gv) => { W[ra] = o[ra] + gx * h; W[ua] = o[ua] + gu * h; W[va] = o[va] + gv * h; out.pos[k] = W[0]; out.pos[k + 1] = W[1]; out.pos[k + 2] = W[2]; };
+  // quad with corner c0 and edges e1, e2 (grid units, in x/u/v order); normal along grid axis `ax` with sign s
+  const quad = (c0, e1, e2, ax, s) => {
+    if (out) {
+      const base = q * 18;
+      const c = [c0, [c0[0] + e1[0], c0[1] + e1[1], c0[2] + e1[2]], [c0[0] + e1[0] + e2[0], c0[1] + e1[1] + e2[1], c0[2] + e1[2] + e2[2]], [c0[0] + e2[0], c0[1] + e2[1], c0[2] + e2[2]]];
+      // grid axes (x,u,v) map to a cyclic permutation of (x,y,z), so handedness is kept: e1 x e2 along +axis
+      const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]][ax];
+      const order = cr * s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+      for (let i = 0; i < 6; i++) put(base + i * 3, ...c[order[i]]);
+      N[0] = N[1] = N[2] = 0; N[[ra, ua, va][ax]] = s;
+      for (let i = 0; i < 6; i++) { out.nrm[base + i * 3] = N[0]; out.nrm[base + i * 3 + 1] = N[1]; out.nrm[base + i * 3 + 2] = N[2]; }
+    }
+    q++;
+  };
+  for (let v = -1; v < nv; v++) {
+    await y.maybe();
+    for (let u = -1; u < nu; u++) {
+      // faces across the u boundary (between u and u+1) and the v boundary (between v and v+1), merged along x
+      for (const [du, dv, ax] of [[1, 0, 1], [0, 1, 2]]) {
+        if ((ax === 1 && v < 0) || (ax === 2 && u < 0)) continue; // those rows lie outside the grid
+        if (!row(u, v) && !row(u + du, v + dv)) continue;
+        let runStart = -1, runSign = 0;
+        for (let x = 0; x <= nx; x++) {
+          let sgn = 0;
+          if (x < nx) { const a = at(x, u, v), b = at(x, u + du, v + dv); sgn = a === b ? 0 : a ? 1 : -1; }
+          if (sgn !== runSign) {
+            if (runSign !== 0) {
+              if (ax === 1) quad([runStart, u + 1, v], [x - runStart, 0, 0], [0, 0, 1], 1, runSign);
+              else quad([runStart, u, v + 1], [x - runStart, 0, 0], [0, 1, 0], 2, runSign);
+            }
+            runStart = x; runSign = sgn;
+          }
+        }
+      }
+    }
+    if (v < 0) continue;
+    // faces across x boundaries, merged along u (only where this v-slice holds any enclosed voxel)
+    let sliceAny = false;
+    for (let u = 0; u < nu && !sliceAny; u++) if (rowAny[u + nu * v]) sliceAny = true;
+    if (!sliceAny) continue;
+    for (let x = -1; x < nx; x++) {
+      let runStart = -1, runSign = 0;
+      for (let u = 0; u <= nu; u++) {
+        let sgn = 0;
+        if (u < nu) { const a = at(x, u, v), b = at(x + 1, u, v); sgn = a === b ? 0 : a ? 1 : -1; }
+        if (sgn !== runSign) {
+          if (runSign !== 0) quad([x + 1, runStart, v], [0, u - runStart, 0], [0, 0, 1], 0, runSign);
+          runStart = u; runSign = sgn;
+        }
+      }
+    }
+  }
+  return q;
 }

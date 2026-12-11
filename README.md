@@ -32,7 +32,7 @@ STEP, IGES and BREP files are read with [Open CASCADE Technology](https://dev.op
 - Section view along X, Y or Z
 - Point-to-point measuring with vertex snapping and ΔX / ΔY / ΔZ
 - Volume, surface area, mass (pick a material or enter a density) and centre of mass for the selected parts or the whole model, with a warning when a part is not a closed solid
-- Air inside: the free volume enclosed by the selected parts (an enclosure and everything inside it), with an option to treat small openings such as cable entries as closed
+- Air inside: the free volume enclosed by the selected parts (an enclosure and everything inside it), with an option to treat small openings such as cable entries as closed, and a 3D view of the space that was counted
 - Model colour, or colour selected parts
 - Screenshots up to 8K as PNG, JPEG or WebP, with theme, white or transparent background
 - Full screen, light and dark mode, keyboard shortcuts, touch controls on phones and tablets

@@ -18,7 +18,7 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { combinedProps, enclosedAir } from './massprops.js';
+import { combinedProps, enclosedAir, airMesh } from './massprops.js';
 
 const APP_VERSION = __APP_VERSION__;
 const $ = (s) => document.querySelector(s);
@@ -200,7 +200,9 @@ const xrayMat = new THREE.MeshStandardMaterial({ color: settings.modelColor || D
 const edgeMat = new THREE.LineBasicMaterial({ color: 0x1d2127 });
 const highlightMat = new THREE.MeshBasicMaterial({ color: 0x2f81f7, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 
-function allModelMaterials() { return [...matCache.values(), hiddenLineMat, xrayMat, edgeMat, highlightMat]; }
+// 3D preview of the space counted as air (see showAirPreview)
+const airMat = new THREE.MeshLambertMaterial({ color: 0x1e9bff, emissive: 0x0a3d66, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
+function allModelMaterials() { return [...matCache.values(), hiddenLineMat, xrayMat, edgeMat, highlightMat, airMat]; }
 
 function updateDisplayMaterials() {
   const mode = settings.display;
@@ -744,7 +746,7 @@ function setModel(newParts, fileNodes, ms, tessMs, keepView) {
   parts = newParts;
   selection.clear();
   clearMeasurements();
-  propsRequested = false; setAirPanel(false); $('#air-result').innerHTML = '';
+  propsRequested = false; setAirPanel(false); $('#air-result').innerHTML = ''; airKey = null; airGrid = null; clearAirPreview();
   treeRoot = { name: 'root', children: fileNodes, parts: [] };
   loadedFiles = fileNodes.map((n) => n.file);
   sceneBox = computeBounds(parts);
@@ -930,18 +932,23 @@ function updateInfo() {
   const selList = parts.filter((p) => selection.has(p.id));
   const rows = [];
   const add = (k, v) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
-  let extra = '';
+  const extra = '';
   if (selList.length) {
     const b = computeBounds(selList);
     const s = b.getSize(new THREE.Vector3());
     add('Selected', selList.length === 1 ? esc(selList[0].name || 'Body') : `${selList.length} parts`);
+    rows.push(massRows(selList, add)); // volume and mass first, so a material change shows without scrolling
     add('Triangles', selList.reduce((a, p) => a + p.tris, 0).toLocaleString());
     add('Size X', fmtLen(s.x)); add('Size Y', fmtLen(s.y)); add('Size Z', fmtLen(s.z));
     add('Centre', [b.min.x + s.x / 2, b.min.y + s.y / 2, b.min.z + s.z / 2].map(fmtLen).join(', '));
-    extra = massRows(selList, add);
   } else {
     const f = loadedFiles;
     const s = sceneBox.getSize(new THREE.Vector3());
+    const vis = parts.filter((p) => p.visible);
+    if (vis.length) {
+      rows.push(massRows(vis, add)); // volume and mass first, so a material change shows without scrolling
+      if (vis.length < parts.length) rows.push('<div class="note">Volume and mass are for the visible parts only.</div>');
+    }
     add(f.length > 1 ? 'Files' : 'File', f.map((x) => esc(x.name)).join('<br>'));
     add('Format', [...new Set(f.map((x) => x.format))].join(', '));
     add('File size', fmtBytes(f.reduce((a, x) => a + x.size, 0)));
@@ -949,11 +956,6 @@ function updateInfo() {
     add('Triangles', modelInfo.tris.toLocaleString());
     add('Size X', fmtLen(s.x)); add('Size Y', fmtLen(s.y)); add('Size Z', fmtLen(s.z));
     add('Load time', (modelInfo.ms / 1000).toFixed(2) + ' s');
-    const vis = parts.filter((p) => p.visible);
-    if (vis.length) {
-      extra = massRows(vis, add);
-      if (vis.length < parts.length) extra += '<div class="note">Volume and mass are for the visible parts only.</div>';
-    }
   }
   add('Units', modelInfo.units);
   el.innerHTML = `<dl>${rows.join('')}${extra}</dl>`;
@@ -997,7 +999,7 @@ function updateAirScope() {
   $('#air-scope').textContent = list.length ? `Space enclosed by ${what}, minus the parts themselves. Select the enclosure parts and everything inside them, or nothing for the whole model.`
     : 'No parts are visible. Show or select the enclosure parts first.';
   $('#air-run').disabled = !list.length;
-  if (key !== airKey) { $('#air-result').innerHTML = ''; airKey = null; } // result belongs to other parts
+  if (key !== airKey) { $('#air-result').innerHTML = ''; airKey = null; airGrid = null; clearAirPreview(); } // result belongs to other parts
 }
 function setAirPanel(on) {
   $('#air-panel').hidden = !(on && parts.length);
@@ -1007,6 +1009,51 @@ function setAirPanel(on) {
     if (mqMobile.matches) { document.body.classList.remove('drawer-open'); applySidebar(); }
     updateAirScope();
   }
+}
+let airGrid = null;      // enclosed voxels from the last result, kept for the preview
+let airPreview = null;   // THREE.Mesh of the enclosed air
+let airPrevDisplay = null; // display style to restore when the preview is turned off
+let airBuildId = 0;
+async function showAirPreview(on) {
+  if (!on) { clearAirPreview(); return; }
+  if (!airGrid || airPreview) return;
+  const id = ++airBuildId, grid = airGrid;
+  let cancelled = false;
+  showLoading('Building the 3D view of the air…', '');
+  cancelHook = () => { cancelled = true; };
+  try {
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    const m = await airMesh(grid, () => cancelled);
+    if (!m || id !== airBuildId || grid !== airGrid) { const cb = $('#air-show'); if (cb && !airPreview) cb.checked = false; return; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(m.nrm, 3));
+    g.computeBoundingSphere();
+    airPreview = new THREE.Mesh(g, airMat);
+    airPreview.raycast = () => {}; // never picked
+    airPreview.renderOrder = 3;
+    airPreview.matrixAutoUpdate = false;
+    modelRoot.add(airPreview);
+    airMat.clippingPlanes = sectionOn ? [clipPlane] : null;
+    // see-through model so the air inside is visible
+    if (settings.display !== 'xray') { airPrevDisplay = settings.display; displaySel.value = 'xray'; displaySel.dispatchEvent(new Event('change')); }
+    const note = $('#air-show-note');
+    if (note) note.remove();
+    const cbx = $('#air-show');
+    if (cbx) cbx.parentElement.insertAdjacentHTML('afterend', `<p id="air-show-note">Blue is the space counted as air, drawn on the ${m.simplified ? 'coarser ' : ''}grid${m.simplified ? ' to keep the view fast' : ''}. It stays when you close this panel, so you can also look at it in a section view.</p>`);
+    requestRender();
+  } catch (e) {
+    toast('Could not build the 3D view: ' + (e && e.message ? e.message : e), true);
+    const cb = $('#air-show'); if (cb) cb.checked = false;
+  } finally { hideLoading(); }
+}
+function clearAirPreview() {
+  airBuildId++;
+  if (airPreview) { modelRoot.remove(airPreview); airPreview.geometry.dispose(); airPreview = null; requestRender(); }
+  if (airPrevDisplay && settings.display === 'xray') { displaySel.value = airPrevDisplay; displaySel.dispatchEvent(new Event('change')); }
+  airPrevDisplay = null;
+  const cb = $('#air-show'); if (cb) cb.checked = false;
+  const nt = $('#air-show-note'); if (nt) nt.remove();
 }
 async function runAir() {
   const { list, what, key } = airParts();
@@ -1023,13 +1070,16 @@ async function runAir() {
   try {
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); // let the spinner appear first
     const props = combinedProps(list);
-    const r = await enclosedAir(list, { res, seal }, (msg) => { $('#loading-sub').textContent = msg; }, () => cancelled);
+    clearAirPreview();
+    const r = await enclosedAir(list, { res, seal, keepGrid: true }, (msg) => { $('#loading-sub').textContent = msg; }, () => cancelled);
     if (!r) { out.innerHTML = ''; return; }
     airKey = key;
+    airGrid = r.grid && r.air > 0 ? r.grid : null;
     const rows = [`<dt>Air inside</dt><dd><b>${fmtVol(r.air)}</b></dd>`, `<dt>Parts' volume</dt><dd>${fmtVol(props.vol)}</dd>`];
     if (r.sealed) rows.push(`<dt>Openings sealed</dt><dd>up to ${seal} mm</dd>`);
     rows.push(`<dt>Grid</dt><dd>${fmtLen(r.voxel)} mm${r.reduced ? ' (coarsened to fit memory)' : ''}</dd>`, `<dt>Time</dt><dd>${((performance.now() - t0) / 1000).toFixed(1)} s</dd>`);
     let html = `<dl>${rows.join('')}</dl>`;
+    if (airGrid) html += '<label class="air-show"><input type="checkbox" id="air-show"> Show the air in 3D</label>';
     if (r.air < props.vol * 1e-6 + 1e-9) {
       html += `<p class="warn">No closed space found inside ${what}. The inside probably connects to the outside through an opening (a cable entry, vent or gap). Select the parts that close it as well, or seal openings up to a larger size.</p>`;
     } else {
@@ -1038,6 +1088,8 @@ async function runAir() {
     }
     if (props.openEdges) html += `<p class="warn">⚠ ${props.openParts} part${props.openParts > 1 ? 's are' : ' is'} not a closed solid, so this result is not reliable.</p>`;
     out.innerHTML = html;
+    const cb = $('#air-show');
+    if (cb) cb.addEventListener('change', () => showAirPreview(cb.checked));
   } catch (e) {
     out.innerHTML = `<p class="warn">${esc(e && e.message ? e.message : String(e))}</p>`;
   } finally {
@@ -1744,4 +1796,4 @@ setStatus('Ready — open or drop a file');
 const warm = () => { getOcct().then(() => setStatus(parts.length ? $('#status-msg').textContent : 'Ready — STEP engine loaded')).catch(() => {}); };
 if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 2500 }); else setTimeout(warm, 1200);
 // Test hook (used by the automated tests only).
-window.__ocv = { runAir, combinedProps: (l) => combinedProps(l || parts),pick, captureImage, get loadCount() { return loadCount; }, loadSources, get parts() { return parts; }, setView, setSection, setMeasuring, get selection() { return selection; }, selectParts };
+window.__ocv = { runAir, get airPreview() { return airPreview; }, showAirPreview,  combinedProps: (l) => combinedProps(l || parts),pick, captureImage, get loadCount() { return loadCount; }, loadSources, get parts() { return parts; }, setView, setSection, setMeasuring, get selection() { return selection; }, selectParts };
