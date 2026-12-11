@@ -13,6 +13,33 @@ const url = 'file://' + path.resolve(html);
 const failures = [];
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) failures.push(msg); };
 
+// ---- Calculation checks (Node, no browser): each guards a bug that once hung the page or gave wrong results.
+{
+  const { partProps, enclosedAir } = await import(new URL('../../src/massprops.js', import.meta.url));
+  const box = (x0, y0, z0, x1, y1, z1) => ({ pos: new Float32Array([x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1]),
+    idx: new Uint32Array([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5]), bbox: { min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 } } });
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), ms))]);
+  // indexed mesh listing vertices no triangle uses (OBJ / PLY / 3MF) used to loop forever
+  const pos = new Float32Array(3000); for (let i = 0; i < 1000; i++) { pos[3 * i] = i; pos[3 * i + 1] = i * 0.5; }
+  const t0 = Date.now(); partProps({ pos, idx: new Uint32Array([0, 1, 2, 0, 2, 3]), bbox: { min: { x: 0, y: 0, z: 0 }, max: { x: 999, y: 499.5, z: 0 } } });
+  check(Date.now() - t0 < 2000, 'volume: mesh with unused vertices does not hang');
+  // zero-size part used to loop forever in the air calculation
+  let zr = null; try { zr = await withTimeout(enclosedAir([{ pos: new Float32Array(9), idx: null, bbox: { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } } }]), 5000); } catch (e) { zr = null; }
+  check(zr && zr.air === 0, 'air: zero-size part returns 0 without hanging');
+  // thin flat part with sealing used to create ~100 million rays
+  const tp = await withTimeout(enclosedAir([box(0, 0, 0, 100, 100, 0.01)], { res: 300, seal: 20 }), 60000);
+  check(tp.rays < 3e6, `air: thin plate with sealing keeps the ray count bounded (${tp.rays})`);
+  // sheet-metal box, 1 mm walls (thinner than a grid cell): air used to read up to 2.75 % low
+  const w = 1, X = 400, Y = 300, Z = 200, ex = (X - 2 * w) * (Y - 2 * w) * (Z - 2 * w);
+  const sheet = [box(0, 0, 0, X, Y, w), box(0, 0, Z - w, X, Y, Z), box(0, 0, w, w, Y, Z - w), box(X - w, 0, w, X, Y, Z - w), box(w, 0, w, X - w, w, Z - w), box(w, Y - w, w, X - w, Y, Z - w)];
+  const sn = await enclosedAir(sheet, { res: 300 }), sf = await enclosedAir(sheet, { res: 150 });
+  check(Math.abs(sn.air / ex - 1) < 0.002, `air: 1 mm sheet-metal box within 0.2 % at Normal (${((sn.air / ex - 1) * 100).toFixed(2)} %)`);
+  check(Math.abs(sf.air / ex - 1) < 0.01, `air: 1 mm sheet-metal box within 1 % at Fast (${((sf.air / ex - 1) * 100).toFixed(2)} %)`);
+  // boxy model at Fine detail used to fail with "too much detail"
+  let fineOk = true; try { await enclosedAir([box(0, 0, 0, 100, 100, 100)], { res: 450 }); } catch (e) { fineOk = false; }
+  check(fineOk, 'air: Fine detail on a cube-shaped model works (grid coarsens to fit memory)');
+}
+
 const browser = await chromium.launch({ executablePath: chromePath, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 async function openPage(ctxOpts) {
   const ctx = await browser.newContext(ctxOpts);
@@ -106,6 +133,14 @@ for (const [w, h] of [[1920, 1080], [1400, 900], [1000, 760], [780, 700]]) {
     const air = parseFloat((airTxt.match(/Air inside\s+([\d.,]+)\s*cm³/) || [])[1]?.replace(/,/g, '') || 'NaN');
     const airExact = (114 * 74 * 47 - 20 * 20 * 10 - Math.PI * 64 * 30) / 1000;
     check(Math.abs(air / airExact - 1) < 0.002, `air inside within 0.2 % of exact (${air} vs ${airExact.toFixed(2)} cm³)`);
+    // switching to other parts must clear the previous result (it used to stay when the wording matched)
+    await page.evaluate(() => window.__ocv.selectParts([window.__ocv.parts[2]], false));
+    await page.evaluate(() => window.__ocv.selectParts([window.__ocv.parts[3]], false));
+    check((await page.innerText('#air-result')).trim() === '', 'air result clears when the selection changes to other parts');
+    await page.evaluate(() => window.__ocv.selectParts([], false));
+    // Escape closes the panel
+    await page.keyboard.press('Escape');
+    check(await page.isHidden('#air-panel'), 'Escape closes the Air inside panel');
   }
   check(errors.length === 0, `${w}px: no page errors ${JSON.stringify(errors)}`);
   check(net.length === 0, `${w}px: no network requests ${JSON.stringify(net)}`);
@@ -122,6 +157,12 @@ for (const name of ['Galaxy S9+', 'iPhone 13', 'Pixel 7']) {
   check(await menuClickable(page, 'summary[title=Settings]'), `${name}: Settings opens and can be clicked`);
   const sel = await page.evaluate(() => { const s = document.getElementById('display'); const cs = getComputedStyle(s); return parseFloat(cs.paddingRight) >= 20; });
   check(sel, `${name}: display-style menu leaves room for its arrow`);
+  // Air inside panel spans the phone width, and Back closes it (it used to stay narrow and ignore Back)
+  await page.evaluate(() => document.getElementById('btn-air').click());
+  const pw = await page.evaluate(() => document.getElementById('air-panel').getBoundingClientRect().width / innerWidth);
+  check(pw > 0.9, `${name}: Air inside panel spans the screen (${(pw * 100).toFixed(0)} %)`);
+  await page.evaluate(() => window.__ocvBack());
+  check(await page.isHidden('#air-panel'), `${name}: Back closes the Air inside panel`);
   check(errors.length === 0, `${name}: no page errors ${JSON.stringify(errors)}`);
   await ctx.close();
 }

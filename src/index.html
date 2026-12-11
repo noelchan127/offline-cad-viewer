@@ -116,7 +116,7 @@ body.dragging #viewport::after{content:"Drop to open";position:absolute;inset:12
 .fpanel dl{margin-bottom:8px}
 .fpanel .tb{height:28px;border-color:var(--border);width:100%;justify-content:center}
 #sec-val{font:12px var(--mono);color:var(--muted)}
-#mass-opts{padding:2px 4px 12px}
+#mass-opts{padding:0 4px 8px;border-bottom:1px solid var(--border);margin-bottom:8px}
 #mass-opts .field{padding:4px 8px}
 #mass-opts .field>select{flex:1;min-width:0;max-width:170px}
 #mass-opts input:disabled{opacity:.75;border-color:transparent;background:none}
@@ -126,7 +126,7 @@ body:not(.has-model) #mass-opts{display:none}
 #info .warn{grid-column:1/-1;color:#c2410c;font-size:12px;margin-top:4px}
 [data-theme=dark] #info .warn,[data-theme=dark] #air-result .warn{color:#fb923c}
 #info .note{grid-column:1/-1;color:var(--muted);font-size:11.5px;margin-top:4px}
-#air-panel{width:270px}
+@media (min-width:761px){#air-panel{width:270px}}
 #air-panel .field{padding:4px 0}
 #air-result{margin-top:10px}
 #air-result p{margin:6px 0 0}
@@ -332,12 +332,13 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
     </span>
   </div>
   <div id="tree" role="tree"></div>
-  <div id="info-wrap"><div class="ph">Properties</div><div id="info"></div>
+  <div id="info-wrap"><div class="ph">Properties</div>
     <div id="mass-opts" class="needs-model">
       <label class="field" title="Used to work out mass from volume. Values are typical densities; choose Custom to enter your own.">Material <select id="mat-sel"></select></label>
       <label class="field" id="mat-custom-row">Density <span><input type="number" id="mat-density" min="0.001" step="0.01" inputmode="decimal"> g/cm³</span></label>
       <button class="tb" id="btn-air" title="Free volume enclosed by the selected parts (or the whole model), minus the parts themselves"><svg><use href="#i-air"/></svg>Air inside…</button>
     </div>
+    <div id="info"></div>
   </div>
 </aside>
 
@@ -370,7 +371,7 @@ details.lic pre{margin:0;padding:10px 12px;max-height:300px;overflow:auto;font:1
   <section class="fpanel" id="air-panel" hidden>
     <header><svg><use href="#i-air"/></svg>Air inside<button class="ib" id="air-close" title="Close"><svg><use href="#i-x"/></svg></button></header>
     <p id="air-scope"></p>
-    <label class="field" title="How finely the space is divided up to decide what is inside and what is outside. Volumes are measured more finely than this.">Detail <select id="air-res"><option value="150">Fast</option><option value="300" selected>Normal</option><option value="450">Fine</option></select></label>
+    <label class="field" title="How finely the space is divided up to decide what is inside and what is outside. Volumes are measured more finely than this. For thin sheet-metal walls use Normal or Fine.">Detail <select id="air-res"><option value="150">Fast</option><option value="300" selected>Normal</option><option value="450">Fine</option></select></label>
     <label class="field" title="Openings up to this width (cable entries, vent holes, small gaps) are treated as closed. 0 = only a fully closed space counts.">Seal openings up to <span><input type="number" id="air-seal" min="0" step="0.5" value="0" inputmode="decimal"> mm</span></label>
     <button class="tb" id="air-run">Calculate</button>
     <div id="air-result"></div>

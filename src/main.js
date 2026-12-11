@@ -901,7 +901,8 @@ function density() {
 }
 function fmtSig(v, unit) { const a = Math.abs(v); const d = a >= 1000 ? 0 : a >= 100 ? 1 : a >= 10 ? 2 : 3; return v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) + ' ' + unit; }
 // Model units are millimetres (STEP is converted to mm; mesh formats are assumed to be mm).
-function fmtVol(mm3) { return mm3 >= 1e6 ? fmtSig(mm3 / 1e6, 'L') + ' <span class="muted">(' + fmtSig(mm3 / 1000, 'cm³') + ')</span>' : fmtSig(mm3 / 1000, 'cm³'); }
+function fmtVol(mm3) { if (Math.abs(mm3) < 1000) return fmtSig(mm3, 'mm³'); return mm3 >= 1e6 ? fmtSig(mm3 / 1e6, 'L') + ' <span class="muted">(' + fmtSig(mm3 / 1000, 'cm³') + ')</span>' : fmtSig(mm3 / 1000, 'cm³'); }
+function fmtArea(mm2) { return Math.abs(mm2) < 100 ? fmtSig(mm2, 'mm²') : fmtSig(mm2 / 100, 'cm²'); }
 function fmtMass(g) { return g >= 1000 ? fmtSig(g / 1000, 'kg') : fmtSig(g, 'g'); }
 const BIG_PROPS = 400000; // triangles; above this the calculation waits for a click
 let propsRequested = false;
@@ -911,11 +912,15 @@ function massRows(list, add) {
   const r = combinedProps(list);
   const d = density();
   add('Volume', fmtVol(r.vol));
-  add('Surface area', fmtSig(r.area / 100, 'cm²'));
-  if (d) add('Mass', fmtMass(r.vol / 1000 * d));
+  add('Surface area', fmtArea(r.area));
+  add('Mass', d ? fmtMass(r.vol / 1000 * d) : '<span class="muted">enter a density</span>');
   if (r.com) add('Centre of mass', r.com.map(fmtLen).join(', '));
   let extra = '';
-  if (r.openEdges) extra += `<div class="warn">⚠ ${r.openParts === 1 && list.length === 1 ? 'This part is' : r.openParts + ' of these parts are'} not a closed solid (${r.openEdges.toLocaleString()} open edges), so volume and mass are not reliable.</div>`;
+  if (r.openEdges) {
+    const who = list.length === 1 ? 'This part is' : r.openParts === 1 ? `1 of these ${list.length} parts is` : `${r.openParts} of these ${list.length} parts are`;
+    const edges = r.openEdges === 1 ? '1 open edge' : `${r.openEdges.toLocaleString()} open edges`;
+    extra += `<div class="warn">⚠ ${who} not a closed solid (${edges}), so volume and mass are not reliable.</div>`;
+  }
   if (list.length > 1) extra += '<div class="note">Parts are added up as they are; overlapping parts are counted twice.</div>';
   return extra;
 }
@@ -966,24 +971,33 @@ function updateInfo() {
   const sync = () => {
     const m = MATERIALS.find((x) => x[0] === settings.material);
     inp.disabled = m[2] != null;
-    inp.value = m[2] != null ? m[2].toFixed(2) : settings.customDensity;
+    inp.value = m[2] != null ? m[2].toFixed(2) : (settings.customDensity || '');
   };
   sync();
   sel.addEventListener('change', () => { settings.material = sel.value; saveSettings(); sync(); if (parts.length) updateInfo(); });
-  $('#mat-density').addEventListener('input', (e) => { const v = parseFloat(e.target.value); if (v > 0) { settings.customDensity = v; saveSettings(); if (parts.length) updateInfo(); } });
+  inp.addEventListener('input', (e) => {
+    const v = parseFloat(e.target.value);
+    settings.customDensity = v > 0 && isFinite(v) ? v : null; // blank or zero: no mass shown until fixed
+    saveSettings(); if (parts.length) updateInfo();
+  });
 })();
 
 // ---------------------------------------------------------------- air inside (free volume)
 function airParts() {
   const sel = parts.filter((p) => selection.has(p.id));
-  return sel.length ? { list: sel, what: sel.length === 1 ? 'the selected part' : `the ${sel.length} selected parts` } : { list: parts.filter((p) => p.visible), what: parts.some((p) => !p.visible) ? 'all visible parts' : 'the whole model' };
+  const r = sel.length ? { list: sel, what: sel.length === 1 ? 'the selected part' : `the ${sel.length} selected parts` } : { list: parts.filter((p) => p.visible), what: parts.some((p) => !p.visible) ? 'all visible parts' : 'the whole model' };
+  r.key = r.list.map((p) => p.id).join(',');
+  return r;
 }
+let airKey = null;
 let airBusy = false;
 function updateAirScope() {
   if ($('#air-panel').hidden || airBusy) return;
-  const { what } = airParts();
-  const scope = `Space enclosed by ${what}, minus the parts themselves. Select the enclosure parts and everything inside them, or nothing for the whole model.`;
-  if ($('#air-scope').textContent !== scope) { $('#air-scope').textContent = scope; $('#air-result').innerHTML = ''; }
+  const { what, key, list } = airParts();
+  $('#air-scope').textContent = list.length ? `Space enclosed by ${what}, minus the parts themselves. Select the enclosure parts and everything inside them, or nothing for the whole model.`
+    : 'No parts are visible. Show or select the enclosure parts first.';
+  $('#air-run').disabled = !list.length;
+  if (key !== airKey) { $('#air-result').innerHTML = ''; airKey = null; } // result belongs to other parts
 }
 function setAirPanel(on) {
   $('#air-panel').hidden = !(on && parts.length);
@@ -991,12 +1005,13 @@ function setAirPanel(on) {
     if (measuring) setMeasuring(false);
     if (sectionOn) setSection(false);
     if (mqMobile.matches) { document.body.classList.remove('drawer-open'); applySidebar(); }
-    $('#air-scope').textContent = ''; updateAirScope();
+    updateAirScope();
   }
 }
 async function runAir() {
-  const { list, what } = airParts();
-  if (!list.length || airBusy) return;
+  const { list, what, key } = airParts();
+  if (airBusy) return;
+  if (!list.length) { updateAirScope(); return; }
   const seal = Math.max(0, parseFloat($('#air-seal').value) || 0);
   const res = Number($('#air-res').value) || 300;
   const out = $('#air-result');
@@ -1006,9 +1021,11 @@ async function runAir() {
   cancelHook = () => { cancelled = true; };
   const t0 = performance.now();
   try {
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); // let the spinner appear first
     const props = combinedProps(list);
     const r = await enclosedAir(list, { res, seal }, (msg) => { $('#loading-sub').textContent = msg; }, () => cancelled);
     if (!r) { out.innerHTML = ''; return; }
+    airKey = key;
     const rows = [`<dt>Air inside</dt><dd><b>${fmtVol(r.air)}</b></dd>`, `<dt>Parts' volume</dt><dd>${fmtVol(props.vol)}</dd>`];
     if (r.sealed) rows.push(`<dt>Openings sealed</dt><dd>up to ${seal} mm</dd>`);
     rows.push(`<dt>Grid</dt><dd>${fmtLen(r.voxel)} mm${r.reduced ? ' (coarsened to fit memory)' : ''}</dd>`, `<dt>Time</dt><dd>${((performance.now() - t0) / 1000).toFixed(1)} s</dd>`);
@@ -1017,6 +1034,7 @@ async function runAir() {
       html += `<p class="warn">No closed space found inside ${what}. The inside probably connects to the outside through an opening (a cable entry, vent or gap). Select the parts that close it as well, or seal openings up to a larger size.</p>`;
     } else {
       html += `<p>Measured from the displayed mesh. Gaps narrower than about ${fmtLen(r.voxel)} mm count as closed${r.sealed ? '; air in sealed openings counts as inside' : ''}.</p>`;
+      if (r.sealed) html += `<p class="warn">Sealing also fills narrow spaces on the outside, such as gaps between cooling fins or grooves narrower than ${seal} mm, and counts them as inside. Use the smallest size that closes your openings.</p>`;
     }
     if (props.openEdges) html += `<p class="warn">⚠ ${props.openParts} part${props.openParts > 1 ? 's are' : ' is'} not a closed solid, so this result is not reliable.</p>`;
     out.innerHTML = html;
@@ -1528,6 +1546,7 @@ window.__ocvBack = () => {
   if (document.body.classList.contains('drawer-open')) { document.body.classList.remove('drawer-open'); applySidebar(); return '1'; }
   if (measuring) { setMeasuring(false); return '1'; }
   if (sectionOn) { setSection(false); return '1'; }
+  if (!$('#air-panel').hidden) { setAirPanel(false); return '1'; }
   if (ANDROID_HOST && ANDROID_HOST.isFullscreen()) { ANDROID_HOST.setFullscreen(false); return '1'; }
   return '';
 };
@@ -1684,7 +1703,7 @@ window.addEventListener('keydown', (e) => {
     e: () => { const order = ['shaded-edges', 'shaded', 'hidden', 'xray', 'wire']; displaySel.value = order[(order.indexOf(settings.display) + 1) % order.length]; displaySel.dispatchEvent(new Event('change')); },
     h: () => { const l = parts.filter((p) => selection.has(p.id)); if (l.length) setVisible(l, false); },
     H: () => setVisible(parts, true), i: isolate, t: () => $('#btn-theme').click(),
-    Escape: () => { if (TAURI && hostFullscreen) setHostFullscreen(false); else if (!$('#air-panel').hidden) setAirPanel(false); else if (measuring && measureStart) cancelMeasureStart(); else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
+    Escape: () => { if (airBusy && cancelHook) cancelHook(); else if (TAURI && hostFullscreen) setHostFullscreen(false); else if (!$('#air-panel').hidden) setAirPanel(false); else if (measuring && measureStart) cancelMeasureStart(); else if (measuring) setMeasuring(false); else if (selection.size) selectParts([], false); },
   };
   const fn = k === 'H' ? map.H : k === 'F' ? toggleFullscreen : (map[k] || map[k.toLowerCase()]);
   if (fn) { fn(); e.preventDefault(); }
